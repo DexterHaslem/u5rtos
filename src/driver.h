@@ -13,6 +13,26 @@
  *     semaphore and hands results up (console.h, input.h).
  *
  * init returns E_OK, or an error that kmain prints (E_NODEV: no hardware).
+ *
+ * Locking. There is one CPU, so the only lock is interrupts off:
+ *
+ *   uint64_t flags = irq_save();   ... touch shared state ...   irq_restore(flags);
+ *
+ *   - State shared between a handler and a task is touched by the task
+ *     only inside irq_save/irq_restore. Handlers already run with
+ *     interrupts off and need nothing.
+ *   - Keep the section short: no OBP calls (kprintf is one), no sleeping,
+ *     no semaphore_wait, no POLL_UNTIL. udelay and POLL_UNTIL_SPIN are
+ *     fine for a few microseconds.
+ *   - A function that expects its caller to hold the lock says so and
+ *     starts with assert_irqs_off() (cpu.h).
+ *
+ * Waiting on hardware (timer.h): udelay(us) for settle times,
+ * POLL_UNTIL(cond, ms) in a task, semaphore_wait(sem, ms) for interrupts.
+ *
+ * PCI drivers find their function with pci_find / pci_find_class (pci.h),
+ * call pci_enable, and use dma_alloc / dma_addr (iommu.h) for buffers the
+ * device reads or writes.
  */
 #ifndef DRIVER_H
 #define DRIVER_H

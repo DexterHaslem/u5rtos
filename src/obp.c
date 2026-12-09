@@ -1,6 +1,7 @@
 #include "obp.h"
 
 #include "cpu.h"
+#include "iommu.h"
 #include "irq.h"
 #include "timer.h"
 #include "lib.h"
@@ -82,6 +83,7 @@ void prom_exit(void)
     irq_disable();
     irq_shutdown();
     timer_stop();
+    iommu_restore();
     call("exit", 0, 0, nullptr, nullptr);
     for (;;)
         ;

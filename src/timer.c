@@ -15,6 +15,7 @@ static volatile uint64_t ticks;
 #define TICK_INT_DIS (1UL << 63)
 
 static uint64_t period;
+static uint64_t ticks_per_us;
 static uint64_t next_compare;
 
 /*
@@ -38,6 +39,7 @@ void timer_init(void)
     if (!hz)
         panic("timer: no clock-frequency on the cpu node");
     period = hz / TIMER_HZ;
+    ticks_per_us = hz / 1000000 ? hz / 1000000 : 1;
     next_compare = cpu_tick() + period;
     set_compare(next_compare);
     kprintf("timer: cpu %lu MHz, tick %u Hz\n", hz / 1000000, TIMER_HZ);
@@ -71,4 +73,17 @@ uint64_t timer_ticks(void)
 uint64_t timer_uptime_ms(void)
 {
     return ticks * 1000 / TIMER_HZ;
+}
+
+uint64_t timer_tick_rate_us(void)
+{
+    return ticks_per_us;
+}
+
+void udelay(uint64_t us)
+{
+    uint64_t end = cpu_tick() + us * ticks_per_us;
+
+    while (cpu_tick() < end)
+        cpu_relax();
 }

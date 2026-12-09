@@ -106,7 +106,7 @@ void pmm_init(void)
 
     for (size_t page = 0; page < page_count; page++)
         free_count += !page_used(page);
-    kprintf("pmm: %zu MiB free, bitmap at %p\n",
+    kprintf("pmm: %zu MB free, bitmap at %p\n",
             free_count * PAGE_SIZE >> 20, (void *)bitmap);
 }
 

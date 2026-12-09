@@ -221,6 +221,15 @@ int dev_reg(uint32_t node, unsigned index, uint64_t *phys, uint64_t *size)
     kdebug("dev: %s reg[%u] %s size %lx\n", name, index,
            fmt_cells(cbuf, sizeof cbuf, addr, na), *size);
 
+    /* A PCI function's own BAR: where OBP put it, from its assigned-addresses. */
+    if (na == 3 && !(addr[0] & PCI_HI_N) && (addr[0] & 0xff)) {
+        if (resolve_bar(node, addr) != E_OK) {
+            kdebug("dev:   BAR %x not in assigned-addresses\n", addr[0] & 0xff);
+            return E_NODEV;
+        }
+        kdebug("dev:   BAR -> %s\n", fmt_cells(cbuf, sizeof cbuf, addr, na));
+    }
+
     /* Up to the root, whose addresses are physical. */
     for (uint32_t up; (up = prom_parent(bus)) != 0; bus = up) {
         unsigned pna = addr_cells(up);

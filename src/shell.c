@@ -4,14 +4,19 @@
 
 #include "console.h"
 #include "dev.h"
+#include "dmatest.h"
 #include "errno.h"
+#include "i8042.h"
 #include "input.h"
+#include "iommu.h"
 #include "kprintf.h"
 #include "lib.h"
 #include "obp.h"
 #include "mmu.h"
+#include "pci.h"
 #include "pmm.h"
 #include "su.h"
+#include "sync.h"
 #include "task.h"
 #include "timer.h"
 
@@ -57,6 +62,53 @@ static void cmd_devs(int argc, char **argv)
         kprintf("  su %lx  INO %x  %s, rx %lu, dropped %lu, errors %lu\n",
                 su->base, su->ino, su_role_name(su->role), su->rx_bytes,
                 su->rx_dropped, su->rx_errors);
+    struct i8042_t *ctl = i8042_get();
+
+    if (ctl)
+        kprintf("  i8042 %lx  INO %x  keyboard, rx %lu, dropped %lu, errors %lu\n",
+                ctl->base, ctl->ino, ctl->rx_bytes, ctl->rx_dropped,
+                ctl->rx_errors);
+}
+
+static int hex_byte(const char *s)
+{
+    int v = 0;
+
+    if (!*s || (s[1] && s[2]))
+        return -1;
+    for (; *s; s++) {
+        int d = *s >= '0' && *s <= '9' ? *s - '0' :
+                *s >= 'a' && *s <= 'f' ? *s - 'a' + 10 :
+                *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : -1;
+
+        if (d < 0)
+            return -1;
+        v = v * 16 + d;
+    }
+    return v;
+}
+
+/* Feeds set 1 bytes to the PS/2 keyboard driver: "kbdinject 23 a3" types h. */
+static void cmd_kbdinject(int argc, char **argv)
+{
+    if (argc < 2) {
+        kprintf("usage: kbdinject <hex byte>...\n");
+        return;
+    }
+    for (int i = 1; i < argc; i++) {
+        int b = hex_byte(argv[i]);
+        int err;
+
+        if (b < 0) {
+            kprintf("kbdinject: %s is not a hex byte\n", argv[i]);
+            return;
+        }
+        err = i8042_inject((uint8_t)b);
+        if (err != E_OK) {
+            kprintf("kbdinject: failed (%d)\n", err);
+            return;
+        }
+    }
 }
 
 /* Shows input events until the time is up or q is typed. */
@@ -152,6 +204,35 @@ static void cmd_crash(int argc, char **argv)
     kprintf("shell: still here\n");
 }
 
+static void cmd_lspci(int argc, char **argv)
+{
+    pci_print();
+    iommu_print();
+}
+
+static void cmd_dmatest(int argc, char **argv)
+{
+    dmatest_run();
+}
+
+/* udelay against the scheduler tick, and a semaphore timeout. */
+static void cmd_delaytest(int argc, char **argv)
+{
+    struct semaphore_t never;
+    uint64_t start = timer_uptime_ms();
+    int err;
+
+    semaphore_init(&never, 0, 1);
+
+    for (int i = 0; i < 1000; i++)
+        udelay(1000);
+    kprintf("udelay(1000) x 1000: %lu ms by the tick\n", timer_uptime_ms() - start);
+    start = timer_uptime_ms();
+    err = semaphore_wait(&never, 50);
+    kprintf("semaphore_wait 50 ms: %s after %lu ms\n",
+            err == E_TIMEOUT ? "E_TIMEOUT" : "unexpected", timer_uptime_ms() - start);
+}
+
 static void cmd_exit(int argc, char **argv)
 {
     kprintf("back to OBP\n");
@@ -163,12 +244,16 @@ static const struct command_t commands[] = {
     { "uptime", "time since boot",                   cmd_uptime },
     { "mem",    "free memory",                       cmd_mem },
     { "echo",   "print the arguments",               cmd_echo },
-    { "devs",   "the su ports and their counters",   cmd_devs },
+    { "devs",   "the serial and keyboard ports and their counters", cmd_devs },
+    { "kbdinject", "send set 1 bytes as if typed on the PS/2 keyboard", cmd_kbdinject },
     { "lsdev",  "the OBP device tree, with addresses and INOs", cmd_lsdev },
     { "dmesg",  "the kernel log",                    cmd_dmesg },
     { "input",  "show key and mouse events",         cmd_input },
     { "crash",  "start a task that faults",          cmd_crash },
     { "faulttest", "null pointer, misaligned load and stack overflow tasks", cmd_faulttest },
+    { "lspci",  "PCI functions, their BARs and INOs, and the IOMMU", cmd_lspci },
+    { "dmatest", "read IDE sector 0 by bus-master DMA through the IOMMU", cmd_dmatest },
+    { "delaytest", "check udelay and a semaphore timeout", cmd_delaytest },
     { "exit",   "return to the ok prompt",           cmd_exit },
     { },
 };

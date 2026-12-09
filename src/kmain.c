@@ -1,11 +1,13 @@
 #include "console.h"
 #include "driver.h"
 #include "input.h"
+#include "iommu.h"
 #include "cpu.h"
 #include "errno.h"
 #include "kprintf.h"
 #include "mmu.h"
 #include "obp.h"
+#include "pci.h"
 #include "pmm.h"
 #include "queue.h"
 #include "sched.h"
@@ -69,7 +71,7 @@ void kmain(void)
 {
     prom_init();
     klog_init();
-    kprintf("\nu5: c-os for the Ultra 5\n");
+    kprintf("\n[kmain0]: \n");
 
     mmu_init();
     trap_init();
@@ -85,6 +87,8 @@ void kmain(void)
     task_create("consumer", consumer, nullptr, TASK_PRIORITY_NORMAL);
     task_create("spinner", spinner, "spinner", TASK_PRIORITY_NORMAL);
 
+    pci_init();
+    iommu_init();
     drivers_init();
     console_start();
 
