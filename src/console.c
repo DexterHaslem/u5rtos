@@ -10,7 +10,7 @@
 #include "task.h"
 
 #define CONSOLE_INPUT_LEN 128
-#define MAX_OWNED 4
+#define MAX_OWNED 8
 #define PROM_POLL_MS 20
 
 static struct queue_t input;
@@ -74,10 +74,7 @@ void console_note_input_node(uint32_t node)
         owned[owned_count++] = node;
 }
 
-/*
- * OBP's input is a device we have no driver for (on the Ultra 5, ttya on
- * the SAB82532): ask OBP for what it has buffered, now and then.
- */
+/* obp input (ultra5 ttya on sab82532 */
 static void prom_poll_task(void *arg)
 {
     char buf[16];
@@ -98,11 +95,8 @@ void console_start(void)
     for (unsigned i = 0; i < owned_count; i++)
         if (owned[i] == stdin_node)
             return;
-    /*
-     * An su keyboard we failed to drive: OBP reading it would steal bytes.
-     * Any other keyboard (QEMU's PS/2 kb_ps2, which a real Ultra 5 doesn't
-     * have) is OBP's alone, so poll it.
-     */
+    /* if it's an su keyboard we failed to drive, obp reading it would style
+     * bytes from the buf. ps2 kb_ps2 is ours when i8042 finds it, otherwise obps */
     char name[16];
 
     dev_name(stdin_node, name, sizeof name);
