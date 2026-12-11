@@ -27,17 +27,18 @@ SECTIONS
         __drivers_end = .;
     }
 
-    .data : { *(.data .data.*) }
-
-    .bss : {
+    /* bss lives in .data so the file covers the whole image: obp maps it all */
+    .data : {
+        *(.data .data.*)
+        . = ALIGN(16);
         __bss_start = .;
         *(.bss .bss.*)
         *(COMMON)
         . = ALIGN(8);
         __bss_end = .;
+        BYTE(0)
+        . = ALIGN(8192);
     }
-
-    . = ALIGN(8192);
     _kernel_end = .;
 
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }

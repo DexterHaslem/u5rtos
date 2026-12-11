@@ -43,6 +43,11 @@ target_link_libraries(kernel PRIVATE gcc)
 set_property(TARGET kernel APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/link.ld)
 
+# stripped copy for tftp: boot net:<server>,kernel.net,<client>
+add_custom_command(TARGET kernel POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -S $<TARGET_FILE:kernel> ${CMAKE_CURRENT_BINARY_DIR}/kernel.net
+    VERBATIM)
+
 find_program(QEMU qemu-system-sparc64
     HINTS "C:/Program Files/qemu" /opt/homebrew/bin /usr/local/bin)
 
