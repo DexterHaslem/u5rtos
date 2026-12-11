@@ -45,7 +45,7 @@
                 { "text": "-enable-pretty-printing", "ignoreFailures": true }
             ],
             "preLaunchTask": "qemu debug gfx",
-            "postDebugTask": "stop qemu"
+            "postDebugTask": "stop qemu gfx"
         }
     ]
 }

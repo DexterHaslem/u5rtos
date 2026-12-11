@@ -76,9 +76,12 @@
         {
             "label": "qemu debug gfx",
             "type": "shell",
-            "command": "echo 'qemu: starting'; echo 'qemu: waiting for gdb on :1234'; test -n \"$QEMU\" || QEMU=qemu-system-sparc64; \"$QEMU\" -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf -s -S",
+            // windows: qemu runs in its own console window (serial there, type there) and this
+            // task exits once qemu listens on :1234, so the debugger starts even if vs code
+            // never matches the endsPattern in the task terminal. stop: "stop qemu gfx".
+            "command": "echo 'qemu: starting'; echo 'qemu: waiting for gdb on :1234'; test -n \"$QEMU\" || QEMU=qemu-system-sparc64; \"$QEMU\" -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf -pidfile build/qemu.pid -s -S",
             "windows": {
-                "command": "Write-Output 'qemu: starting'; Write-Output 'qemu: waiting for gdb on :1234'; & $env:QEMU -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf -s -S"
+                "command": "Write-Output 'qemu: starting'; Remove-Item build/qemu.pid -ErrorAction Ignore; Start-Process -FilePath $env:QEMU -ArgumentList '-M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf -pidfile build/qemu.pid -s -S'; for ($i = 0; $i -lt 50 -and -not (Get-NetTCPConnection -LocalPort 1234 -State Listen -ErrorAction Ignore); $i++) { Start-Sleep -Milliseconds 200 }; Write-Output 'qemu: waiting for gdb on :1234'"
             },
             "dependsOn": "build",
             "isBackground": true,
@@ -92,6 +95,17 @@
                 }
             },
             "presentation": { "focus": false, "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "stop qemu gfx",
+            "type": "shell",
+            "command": "test -f build/qemu.pid && kill $(cat build/qemu.pid); rm -f build/qemu.pid; true",
+            "windows": {
+                "command": "if (Test-Path build/qemu.pid) { Stop-Process -Id ([int](Get-Content build/qemu.pid)) -ErrorAction Ignore }; Remove-Item build/qemu.pid -ErrorAction Ignore"
+            },
+            "dependsOn": "stop qemu",
+            "problemMatcher": [],
+            "presentation": { "reveal": "silent" }
         },
         {
             "label": "stop qemu",
