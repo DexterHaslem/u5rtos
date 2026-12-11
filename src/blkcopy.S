@@ -4,8 +4,9 @@
 #define FPRS_FEF  0x4
 
 /*
- * fb_blkcopy(dst, src, len): 64-byte block stores turning into one pci burst each
- dst and src 64-byte aligned, len nonzero multiple of 64. no int
+ * fb_blkcopy(dst, src, len): 64-byte block stores, one pci burst each. dst and
+ * src 64-byte aligned, len a nonzero multiple of 64. the kernel has no fp
+ * state, so %f0-%f14 are free; interrupts stay off so nothing else uses them.
  */
         .text
         .global fb_blkcopy
@@ -26,6 +27,7 @@ fb_blkcopy:
         ldd     [%o1 + 0x30], %f12
         ldd     [%o1 + 0x38], %f14
         stda    %f0, [%o0] ASI_BLK_P
+        membar  #Sync                           ! real u5 drops bursts to the m64 otherwise
         add     %o1, 64, %o1
         subcc   %o2, 64, %o2
         bne,pt  %xcc, 1b

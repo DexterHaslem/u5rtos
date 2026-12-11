@@ -37,7 +37,8 @@ void fb_register(struct fb_t *fb)
 
     if (fb->bpp == 8 && kbootarg("fbcon", arg, sizeof arg) && strcmp(arg, "mono") == 0)
         fb->mono = 1;
-    no_blk = kbootarg("fbblk", arg, sizeof arg) && strcmp(arg, "off") == 0;
+    /* the u5's m64 drops some 64-byte bursts, even with a membar after each */
+    no_blk = !(kbootarg("fbblk", arg, sizeof arg) && strcmp(arg, "on") == 0);
     fb_init_palette(fb);
     kprintf("%s: %s %ux%u, %u bpp, stride %u, %lu KiB at %lx, mapped %p\n", fb->name,
             fb->driver, fb->width, fb->height, fb->bpp, fb->stride,
