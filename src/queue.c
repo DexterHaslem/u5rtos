@@ -18,10 +18,6 @@ static unsigned char *slot(const struct queue_t *queue, size_t index)
     return queue->storage + index % queue->capacity * queue->item_size;
 }
 
-/*
- * A woken task checks again before it proceeds: by the time it runs, some
- * other task may already have taken the slot or the item it was woken for.
- */
 int queue_send(struct queue_t *queue, const void *item, uint64_t timeout_ms)
 {
     uint64_t flags = sched_lock();

@@ -8,12 +8,11 @@
 #define MAX_CELLS 96
 #define MAX_ADDR_CELLS 4
 
-/* PCI phys.hi: n (not relocatable), space code, and the BAR's config offset. */
+/* pci phys.hi: n (not relocatable), space code, and the bar's config offset. */
 #define PCI_HI_N      0x80000000u
 #define PCI_HI_SPACE  0x03000000u
 #define PCI_HI_DEVREG 0x00ffffffu
 
-/* "14.3f8" style, for the bus trace in the kernel log. */
 static const char *fmt_cells(char *buf, size_t len, const uint32_t *c, unsigned n)
 {
     size_t at = 0;
@@ -29,7 +28,6 @@ static uint32_t root_node(void)
     return prom_peer(0);
 }
 
-/* OBP strings may or may not count their NUL; got is what OBP returned. */
 static void terminate(char *buf, size_t len, int got)
 {
     size_t n = got > 0 ? (size_t)got : 0;
@@ -81,7 +79,6 @@ void dev_for_each(const char *name, int (*fn)(uint32_t node, void *ctx), void *c
     walk(root_node(), name, fn, ctx);
 }
 
-/* A property as 32-bit cells; returns the cell count, or -1 if missing. */
 static int cells(uint32_t node, const char *prop, uint32_t *buf, int max)
 {
     int len = prom_getprop(node, prop, buf, (size_t)max * 4);
@@ -103,7 +100,6 @@ static unsigned size_cells(uint32_t node)
     return dev_prop_u32(node, "#size-cells", 1);
 }
 
-/* The low two cells (or one) of an address or size, as one number. */
 static uint64_t low64(const uint32_t *c, unsigned n)
 {
     if (n == 0)
@@ -123,11 +119,6 @@ static void set_low64(uint32_t *c, unsigned n, uint64_t v)
     }
 }
 
-/*
- * Whether two child addresses are in the same space: for PCI the space code
- * in phys.hi, otherwise every cell above the low one (an ebus address is
- * BAR number + offset).
- */
 static int same_space(const uint32_t *a, const uint32_t *b, unsigned na)
 {
     if (na == 3)
@@ -138,11 +129,6 @@ static int same_space(const uint32_t *a, const uint32_t *b, unsigned na)
     return 1;
 }
 
-/*
- * One step up: addr (na cells, in bus's address space) becomes an address
- * in bus's parent's space (pna cells), through bus's "ranges". No ranges
- * means the bus passes addresses through unchanged.
- */
 static int translate_up(uint32_t bus, uint32_t *addr, unsigned na, unsigned pna)
 {
     static uint32_t ranges[MAX_CELLS];
@@ -178,10 +164,6 @@ static int translate_up(uint32_t bus, uint32_t *addr, unsigned na, unsigned pna)
     return E_NODEV;
 }
 
-/*
- * A PCI address without the n bit that names a BAR is relative to wherever
- * that BAR was put; the device's "assigned-addresses" says where.
- */
 static int resolve_bar(uint32_t dev, uint32_t *addr)
 {
     static uint32_t assigned[MAX_CELLS];
@@ -221,8 +203,10 @@ int dev_reg(uint32_t node, unsigned index, uint64_t *phys, uint64_t *size)
     kdebug("dev: %s reg[%u] %s size %lx\n", name, index,
            fmt_cells(cbuf, sizeof cbuf, addr, na), *size);
 
-    /* A PCI function's own BAR: where OBP put it, from its assigned-addresses. */
-    if (na == 3 && !(addr[0] & PCI_HI_N) && (addr[0] & 0xff)) {
+    if (na == 3 && !(addr[0] & PCI_HI_SPACE)) {
+        set_low64(addr, 3, low64(addr, 3) + (addr[0] & PCI_HI_DEVREG));
+        addr[0] &= ~PCI_HI_DEVREG;
+    } else if (na == 3 && !(addr[0] & PCI_HI_N) && (addr[0] & 0xff)) {
         if (resolve_bar(node, addr) != E_OK) {
             kdebug("dev:   BAR %x not in assigned-addresses\n", addr[0] & 0xff);
             return E_NODEV;
@@ -230,7 +214,6 @@ int dev_reg(uint32_t node, unsigned index, uint64_t *phys, uint64_t *size)
         kdebug("dev:   BAR -> %s\n", fmt_cells(cbuf, sizeof cbuf, addr, na));
     }
 
-    /* Up to the root, whose addresses are physical. */
     for (uint32_t up; (up = prom_parent(bus)) != 0; bus = up) {
         unsigned pna = addr_cells(up);
 
@@ -255,27 +238,23 @@ int dev_reg(uint32_t node, unsigned index, uint64_t *phys, uint64_t *size)
     return E_OK;
 }
 
-/* Sabre: the PCI host bridge, a child of the root. Its INOs are 6 bits. */
 static int is_host_bridge(uint32_t node)
 {
     return prom_parent(node) == root_node();
 }
 
-/*
- * Each bus with an "interrupt-map" turns (child unit address, interrupt)
- * into (interrupt parent, its interrupt). As on Linux, entries carry no
- * parent unit address: na + 1 child cells, a phandle, one parent cell.
- * A bus without a map passes the interrupt up unchanged.
- */
-int dev_ino(uint32_t node, unsigned *ino)
+int dev_ino_index(uint32_t node, unsigned index, unsigned *ino)
 {
     static uint32_t map[MAX_CELLS], mask[MAX_ADDR_CELLS + 1], reg[MAX_ADDR_CELLS];
+    static uint32_t intrs[16];
     uint32_t intr;
 
     char name[DEV_NAME_MAX], busname[DEV_NAME_MAX];
 
-    if (prom_getprop(node, "interrupts", &intr, sizeof intr) != (int)sizeof intr)
+    if (index >= ARRAY_SIZE(intrs) ||
+        cells(node, "interrupts", intrs, ARRAY_SIZE(intrs)) <= (int)index)
         return E_NODEV;
+    intr = intrs[index];
     dev_name(node, name, sizeof name);
     kdebug("dev: %s interrupts %x\n", name, intr);
 
@@ -336,6 +315,11 @@ int dev_ino(uint32_t node, unsigned *ino)
     return E_NODEV;
 }
 
+int dev_ino(uint32_t node, unsigned *ino)
+{
+    return dev_ino_index(node, 0, ino);
+}
+
 static void print_tree(uint32_t node, unsigned depth)
 {
     for (; node && node != UINT32_MAX; node = prom_peer(node)) {
@@ -351,8 +335,8 @@ static void print_tree(uint32_t node, unsigned depth)
         at += (size_t)fmt_snprintf(line + at, sizeof line - at, "%s", name);
         if (depth && dev_has_prop(node, "reg") && dev_reg(node, 0, &phys, &size) == E_OK)
             at += (size_t)fmt_snprintf(line + at, sizeof line - at, "  @%lx+%lx", phys, size);
-        if (at < sizeof line && dev_has_prop(node, "interrupts") && dev_ino(node, &ino) == E_OK)
-            at += (size_t)fmt_snprintf(line + at, sizeof line - at, "  INO %x", ino);
+        for (unsigned i = 0; at < sizeof line && dev_ino_index(node, i, &ino) == E_OK; i++)
+            at += (size_t)fmt_snprintf(line + at, sizeof line - at, i ? ",%x" : "  INO %x", ino);
         kprintf("%s\n", line);
         print_tree(prom_child(node), depth + 1);
     }

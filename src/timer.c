@@ -1,9 +1,3 @@
-/*
- * The scheduler tick is the CPU's own %tick counter, which runs at the CPU
- * clock: when %tick reaches %tick_cmpr the CPU raises soft interrupt level
- * 14. Each interrupt sets the next compare value one period after the last
- * one, so the rate does not drift with interrupt latency.
- */
 #include "timer.h"
 
 #include "cpu.h"
@@ -19,8 +13,8 @@ static uint64_t ticks_per_us;
 static uint64_t next_compare;
 
 /*
- * UltraSPARC-I/II erratum: a write to %tick_cmpr can be lost unless it is
- * followed by a read of it in the same I-cache line, hence the alignment.
+ * ultrasparc-i/ii erratum: a write to %tick_cmpr can be lost unless it is
+ * followed by a read of it in the same i-cache line, hence the alignment.
  */
 static void set_compare(uint64_t value)
 {
@@ -45,7 +39,6 @@ void timer_init(void)
     kprintf("timer: cpu %lu MHz, tick %u Hz\n", hz / 1000000, TIMER_HZ);
 }
 
-/* For leaving to OBP: no more level 14 interrupts. */
 void timer_stop(void)
 {
     set_compare(TICK_INT_DIS);
@@ -57,7 +50,7 @@ void timer_interrupt(void)
     uint64_t now = cpu_tick();
 
     next_compare += period;
-    if (next_compare <= now)            /* fell behind (OBP call, say) */
+    if (next_compare <= now)            /* fell behind (obp call, say) */
         next_compare = now + period;
     set_compare(next_compare);
 

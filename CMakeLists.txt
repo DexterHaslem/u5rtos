@@ -27,9 +27,6 @@ endif()
 
 target_include_directories(kernel PRIVATE src)
 
-# medlow: the image is below 4GB. No FPU (PSTATE.PEF stays off). The app
-# registers %g2-%g4 are left to the trap code. ultrasparc: v9a, for the
-# %tick_cmpr / %softint names.
 target_compile_options(kernel PRIVATE
     $<$<COMPILE_LANGUAGE:C>:${C_STD}>
     -m64 -mcpu=ultrasparc -mcmodel=medlow -mno-fpu -mno-app-regs
@@ -46,16 +43,33 @@ target_link_libraries(kernel PRIVATE gcc)
 set_property(TARGET kernel APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/link.ld)
 
-find_program(QEMU qemu-system-sparc64 HINTS "C:/Program Files/qemu")
+find_program(QEMU qemu-system-sparc64
+    HINTS "C:/Program Files/qemu" /opt/homebrew/bin /usr/local/bin)
 
-# OpenBIOS loads and starts an ELF given with -kernel.
+set(U5_DISKS "" CACHE STRING "Raw disk images attached as IDE hda..hdd (;-separated)")
+set(QEMU_DISK_ARGS)
+set(disk_index 0)
+foreach(disk IN LISTS U5_DISKS)
+    if(disk_index GREATER 3)
+        message(FATAL_ERROR "U5_DISKS: at most four disks")
+    endif()
+    get_filename_component(disk "${disk}" ABSOLUTE)
+    list(APPEND QEMU_DISK_ARGS -drive "file=${disk},format=raw,if=ide,index=${disk_index}")
+    math(EXPR disk_index "${disk_index} + 1")
+endforeach()
+
 add_custom_target(run
     COMMAND "${QEMU}" -M sun4u -m 256 -nographic -no-reboot
-            -kernel $<TARGET_FILE:kernel>
+            -kernel $<TARGET_FILE:kernel> ${QEMU_DISK_ARGS}
+    DEPENDS kernel USES_TERMINAL VERBATIM)
+
+add_custom_target(run-gfx
+    COMMAND "${QEMU}" -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot
+            -kernel $<TARGET_FILE:kernel> ${QEMU_DISK_ARGS}
     DEPENDS kernel USES_TERMINAL VERBATIM)
 
 add_custom_target(debug
     COMMAND "${QEMU}" -M sun4u -m 256 -nographic -no-reboot
             -serial telnet:127.0.0.1:4444,server=on,wait=off
-            -kernel $<TARGET_FILE:kernel> -s -S
+            -kernel $<TARGET_FILE:kernel> ${QEMU_DISK_ARGS} -s -S
     DEPENDS kernel USES_TERMINAL VERBATIM)

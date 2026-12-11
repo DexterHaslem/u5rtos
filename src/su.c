@@ -18,11 +18,11 @@
 /* 16550 registers, one byte apart. */
 #define RBR 0   /* receive buffer (read) */
 #define THR 0   /* transmit holding (write) */
-#define DLL 0   /* divisor latch, with LCR_DLAB */
+#define DLL 0   /* divisor latch, with lcr_dlab */
 #define IER 1
 #define DLM 1
 #define IIR 2   /* interrupt identification (read) */
-#define FCR 2   /* FIFO control (write) */
+#define FCR 2   /* fifo control (write) */
 #define LCR 3
 #define MCR 4
 #define LSR 5
@@ -48,13 +48,13 @@
 
 #define MCR_DTR  0x01
 #define MCR_RTS  0x02
-#define MCR_OUT2 0x08   /* gates the interrupt line on PC-style UARTs */
+#define MCR_OUT2 0x08   /* gates the interrupt line on pc-style uarts */
 
 #define LSR_DR   0x01
 #define LSR_ERRS 0x1e   /* overrun, parity, framing, break */
 #define LSR_THRE 0x20
 
-/* The SuperIO's UART clock is 1.8432 MHz: divisor = 115200 / baud. */
+/* the superio's uart clock is 1.8432 mhz: divisor = 115200 / baud. */
 #define SU_BAUD_BASE 115200
 
 static struct su_t *ports;
@@ -111,10 +111,6 @@ const char *su_role_name(unsigned role)
     return role < ARRAY_SIZE(names) ? names[role] : "?";
 }
 
-/*
- * Runs with interrupts off. Empties the receiver, so the UART drops its
- * interrupt line before irq.c re-arms the INO.
- */
 static void su_interrupt(void *ctx)
 {
     struct su_t *su = ctx;
@@ -142,13 +138,12 @@ static void su_interrupt(void *ctx)
         case IIR_MSI:
             rd(su, MSR);
             break;
-        default:        /* THRI: never enabled */
+        default:        /* thri: never enabled */
             break;
         }
     }
 }
 
-/* "su=keyboard" (or mouse, tty) in the boot arguments overrides OBP. */
 static int role_override(void)
 {
     char args[128] = { 0 };
@@ -197,11 +192,10 @@ static int probe(uint32_t node, void *ctx)
     else
         su->role = SU_ROLE_TTY;
 
-    /* Quiet, FIFOs on and empty, then any stale state read away. */
     wr(su, IER, 0);
     wr(su, FCR, FCR_ENABLE | FCR_CLEAR_RX | FCR_CLEAR_TX);
     wr(su, MCR, MCR_DTR | MCR_RTS | MCR_OUT2);
-    if (su->role != SU_ROLE_TTY)        /* a tty keeps OBP's speed */
+    if (su->role != SU_ROLE_TTY)        /* a tty keeps obp's speed */
         su_set_baud(su, 1200);
     while (rd(su, LSR) & LSR_DR)
         rd(su, RBR);

@@ -3,10 +3,6 @@
 
 #include <stddef.h>
 
-/*
- * Intrusive doubly linked list. A zeroed list is empty, and a node can be on
- * one list at a time.
- */
 struct list_node_t {
     struct list_node_t *prev;
     struct list_node_t *next;
@@ -20,7 +16,6 @@ struct list_t {
 #define list_entry(node, type, member) \
     ((type *)((char *)(node) - offsetof(type, member)))
 
-/* A null pos appends. */
 static inline void list_insert_before(struct list_t *list,
                                       struct list_node_t *pos,
                                       struct list_node_t *node)

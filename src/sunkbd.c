@@ -9,21 +9,21 @@
 #include "su.h"
 #include "task.h"
 
-/* Bytes from the keyboard. Anything else is a key: number | 0x80 if released. */
+/* bytes from the keyboard. anything else is a key: number | 0x80 if released. */
 #define KBD_RESET_REPLY  0xff   /* then the keyboard type */
 #define KBD_LAYOUT_REPLY 0xfe   /* then the layout number */
 #define KBD_ERROR        0x7e
 #define KBD_IDLE         0x7f   /* every key is up */
 #define KBD_RELEASE      0x80
 
-/* Commands to the keyboard. */
+/* commands to the keyboard. */
 #define KBD_CMD_RESET  0x01
-#define KBD_CMD_LEDS   0x0e     /* then a mask of KBD_LED_* */
+#define KBD_CMD_LEDS   0x0e     /* then a mask of kbd_led_* */
 #define KBD_CMD_LAYOUT 0x0f
 
 #define KBD_LED_CAPS 0x08
 
-/* Key numbers that are not characters. */
+/* key numbers that are not characters. */
 #define KEY_ALT       0x13
 #define KEY_UP        0x14
 #define KEY_LEFT      0x18
@@ -34,7 +34,7 @@
 #define KEY_SHIFT_R   0x6e
 #define KEY_CAPS_LOCK 0x77
 
-/* US Type 5 layout, by key number. */
+/* us type 5 layout, by key number. */
 static const char keymap_plain[128] = {
     [0x1d] = '\033',
     [0x1e] = '1',

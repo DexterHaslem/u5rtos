@@ -1,0 +1,51 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "debug",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/kernel.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "${workspaceFolder}/toolchain/sparc64-elf/bin/sparc64-elf-gdb",
+            "windows": {
+                "miDebuggerPath": "${workspaceFolder}/toolchain/sparc64-elf/bin/sparc64-elf-gdb.exe"
+            },
+            "miDebuggerServerAddress": "localhost:1234",
+            "stopAtConnect": false,
+            "setupCommands": [
+                { "text": "set osabi GNU/Linux" },
+                { "text": "set architecture sparc:v9a" },
+                { "text": "set breakpoint auto-hw on" },
+                { "text": "mem 0 0 ro" },
+                { "text": "-enable-pretty-printing", "ignoreFailures": true }
+            ],
+            "preLaunchTask": "qemu debug",
+            "postDebugTask": "stop qemu"
+        },
+        {
+            "name": "debug gfx",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/kernel.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "${workspaceFolder}/toolchain/sparc64-elf/bin/sparc64-elf-gdb",
+            "windows": {
+                "miDebuggerPath": "${workspaceFolder}/toolchain/sparc64-elf/bin/sparc64-elf-gdb.exe"
+            },
+            "miDebuggerServerAddress": "localhost:1234",
+            "stopAtConnect": false,
+            "setupCommands": [
+                { "text": "set osabi GNU/Linux" },
+                { "text": "set architecture sparc:v9a" },
+                { "text": "set breakpoint auto-hw on" },
+                { "text": "mem 0 0 ro" },
+                { "text": "-enable-pretty-printing", "ignoreFailures": true }
+            ],
+            "preLaunchTask": "qemu debug gfx",
+            "postDebugTask": "stop qemu"
+        }
+    ]
+}

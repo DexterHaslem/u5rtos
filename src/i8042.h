@@ -1,6 +1,4 @@
-
-/* qemu's sun4u put's a an 8042 controller on the EBus (openBIOS 8042->kb_ps2) */
-/* TODO: port2 (mouse) stays off atm */
+/* todo: port2 (mouse) stays off atm */
 #ifndef I8042_H
 #define I8042_H
 
@@ -21,7 +19,6 @@ struct i8042_t {
     uint64_t rx_errors;                 /* parity or timeout */
 };
 
-/* The controller, or NULL if there is none. */
 struct i8042_t *i8042_get(void);
 
 /* unit testing byte stuffing */

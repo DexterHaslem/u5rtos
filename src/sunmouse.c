@@ -7,13 +7,7 @@
 #include "su.h"
 #include "task.h"
 
-/*
- * A packet is a sync byte, 0x80 | the buttons (0 = pressed: 4 left,
- * 2 middle, 1 right), then two moves of signed dx, dy (up is positive).
- * A move can look like a sync byte too, so the way back into step after a
- * lost byte is the gap between packets: the bytes of one come back to back
- * (8 ms apart at 1200 baud).
- */
+/* sync 0x80 | buttons (0 = pressed: 4 left, 2 middle, 1 right), then dx, dy twice. resync on the gap between packets */
 #define SYNC_MASK 0xf8
 #define SYNC      0x80
 #define GAP_MS    30

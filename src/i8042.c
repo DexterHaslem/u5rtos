@@ -12,12 +12,12 @@
 #include "task.h"
 #include "timer.h"
 
-/* Registers, from "reg": data at +0, status (read) and command (write) at +4. */
+/* registers, from "reg": data at +0, status (read) and command (write) at +4. */
 #define DATA   0
 #define STATUS 4
 #define CMD    4
 
-#define STATUS_OUT_FULL 0x01    /* a byte waits in DATA */
+#define STATUS_OUT_FULL 0x01    /* a byte waits in data */
 #define STATUS_IN_FULL  0x02    /* the controller has not taken our last byte */
 #define STATUS_AUX      0x20    /* the waiting byte is from port 2 */
 #define STATUS_TIMEOUT  0x40
@@ -27,7 +27,7 @@
 #define CONFIG_PORT2_IRQ   0x02
 #define CONFIG_TRANSLATE   0x40 /* set 2 from the keyboard, set 1 to us */
 
-/* Controller commands. */
+/* controller commands. */
 #define CMD_READ_CONFIG     0x20
 #define CMD_WRITE_CONFIG    0x60
 #define CMD_DISABLE_PORT2   0xa7
@@ -37,13 +37,13 @@
 #define CMD_ENABLE_PORT1    0xae
 #define CMD_WRITE_PORT1_OUT 0xd2
 
-/* Keyboard commands. */
-#define KBD_CMD_LEDS  0xed      /* then a mask of KBD_LED_* */
+/* keyboard commands. */
+#define KBD_CMD_LEDS  0xed      /* then a mask of kbd_led_* */
 #define KBD_CMD_RESET 0xff
 
 #define KBD_LED_CAPS 0x04
 
-/* Replies. */
+/* replies. */
 #define REPLY_SELF_TEST_OK 0x55
 #define REPLY_PORT_TEST_OK 0x00
 #define REPLY_ACK          0xfa
@@ -52,12 +52,12 @@
 #define REPLY_RESEND       0xfe
 #define REPLY_OVERRUN      0xff /* also 0x00 */
 
-/* Self test and keyboard reset can take hundreds of ms on real hardware. */
+/* self test and keyboard reset can take hundreds of ms on real hardware. */
 #define TIMEOUT_MS 500
 
-/* Set 1 prefixes. */
+/* set 1 prefixes. */
 #define SC_EXTENDED 0xe0
-#define SC_PAUSE    0xe1        /* E1 1D 45 E1 9D C5, and no release */
+#define SC_PAUSE    0xe1        /* e1 1d 45 e1 9d c5, and no release */
 #define SC_RELEASE  0x80
 
 /* key numbers, set 1 codes, w e0 to 96+. matches evdev atm */
@@ -78,7 +78,7 @@
 #define KEY_DELETE    111
 #define KEY_COUNT     128
 
-/* US layout, by key number. The keypad always types digits. */
+/* us layout, by key number. the keypad always types digits. */
 static const char keymap_plain[KEY_COUNT] = {
     [0x01] = '\033',
     [0x02] = '1', [0x03] = '2', [0x04] = '3', [0x05] = '4', [0x06] = '5',
@@ -119,7 +119,7 @@ static const char keymap_shifted[KEY_COUNT] = {
     [KEY_KP_ENTER] = '\n', [KEY_KP_SLASH] = '/', [KEY_DELETE] = '\177',
 };
 
-/* E0 xx to key number; 0 for the ones we drop (E0 2A / E0 36 fake shifts). */
+/* e0 xx to key number; 0 for the ones we drop (e0 2a / e0 36 fake shifts). */
 static uint8_t extended_key(uint8_t sc)
 {
     switch (sc) {
@@ -145,12 +145,11 @@ static uint8_t extended_key(uint8_t sc)
     }
 }
 
-/* The keyboard side, owned by the task. */
 struct kbd_t {
     struct i8042_t *ctl;
-    unsigned extended;          /* saw E0 */
+    unsigned extended;          /* saw e0 */
     unsigned skip;              /* bytes left of a pause sequence */
-    int pending_leds;           /* LED mask to send on the next ACK, or -1 */
+    int pending_leds;           /* led mask to send on the next ack, or -1 */
     uint8_t down[KEY_COUNT / 8];
     unsigned shift_l, shift_r, ctrl_l, ctrl_r, alt_l, alt_r, caps;
 };
@@ -188,7 +187,6 @@ static int send_cmd(struct i8042_t *ctl, uint8_t cmd)
     return err;
 }
 
-/* To the keyboard, or the argument of the last controller command. */
 static int send_data(struct i8042_t *ctl, uint8_t v)
 {
     int err = wait_status(ctl, STATUS_IN_FULL, 0);
@@ -198,7 +196,6 @@ static int send_data(struct i8042_t *ctl, uint8_t v)
     return err;
 }
 
-/* Polled: only while the port's interrupt is off. */
 static int read_data(struct i8042_t *ctl)
 {
     int err = wait_status(ctl, STATUS_OUT_FULL, STATUS_OUT_FULL);
@@ -243,7 +240,6 @@ static void i8042_interrupt(void *ctx)
     }
 }
 
-/* The next byte from the keyboard, or E_TIMEOUT. Only the task reads. */
 static int kbd_getc(struct i8042_t *ctl, uint64_t timeout_ms)
 {
     uint8_t byte = 0;
@@ -280,7 +276,6 @@ struct i8042_t *i8042_get(void)
     return found;
 }
 
-/* The keyboard answers the command byte with an ACK; the mask follows it. */
 static void set_leds(struct kbd_t *kbd)
 {
     kbd->pending_leds = kbd->caps ? KBD_LED_CAPS : 0;
@@ -361,7 +356,6 @@ static void all_up(struct kbd_t *kbd)
             key(kbd, k, 0);
 }
 
-/* One byte of set 1. */
 static void byte(struct kbd_t *kbd, uint8_t b)
 {
     if (kbd->skip) {
@@ -402,7 +396,6 @@ static void byte(struct kbd_t *kbd, uint8_t b)
         key(kbd, k, !(b & SC_RELEASE));
 }
 
-/* Reset: an ACK and a passed self test, in either order. */
 static void kbd_reset(struct kbd_t *kbd)
 {
     int r1, r2;
@@ -420,14 +413,13 @@ static void kbd_reset(struct kbd_t *kbd)
     else
         kprintf("i8042: odd reset reply %x %x\n", r1, r2 < 0 ? 0 : r2);
 
-    /* Some keyboards follow with their ID; nothing here wants it. */
     while (kbd_getc(kbd->ctl, 50) >= 0)
         ;
 }
 
 static void i8042_task(void *arg)
 {
-    static struct kbd_t kbd;    /* one controller, one keyboard */
+    static struct kbd_t kbd;
 
     kbd = (struct kbd_t){ .ctl = arg, .pending_leds = -1 };
     kbd_reset(&kbd);
@@ -461,7 +453,6 @@ static int controller_init(struct i8042_t *ctl, uint8_t *config)
         kprintf("i8042: self test failed (%x)\n", r);
         return r < 0 ? r : E_IO;
     }
-    /* Some controllers reset their config in the self test. */
     if ((r = cmd_write(ctl, CMD_WRITE_CONFIG, *config)) != E_OK)
         return r;
 
@@ -501,11 +492,10 @@ static int probe(uint32_t node, void *ctx)
     }
     config |= CONFIG_PORT1_IRQ;
     if (cmd_write(ctl, CMD_WRITE_CONFIG, config) != E_OK) {
-        irq_unregister(ctl->ino);
+        irq_unregister(ctl->ino, i8042_interrupt, ctl);
         kprintf("i8042: %s: can't turn on its interrupt\n", path);
         return 0;
     }
-    /* A byte that arrived while the interrupt was off raises nothing. */
     uint64_t flags = irq_save();
     i8042_interrupt(ctl);
     irq_restore(flags);
@@ -514,7 +504,6 @@ static int probe(uint32_t node, void *ctx)
     kprintf("i8042: %s at %lx, INO %x\n", path, ctl->base, ctl->ino);
     task_create("i8042", i8042_task, ctl, TASK_PRIORITY_SYSTEM);
 
-    /* OBP's input may be the kb_ps2 child; reading it would steal bytes. */
     console_note_input_node(node);
     for (uint32_t child = prom_child(node); child; child = prom_peer(child))
         console_note_input_node(child);

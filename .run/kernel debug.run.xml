@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="kernel debug" type="com.jetbrains.cidr.embedded.customgdbserver.type" factoryName="com.jetbrains.cidr.embedded.customgdbserver.factory" PROGRAM_PARAMS="-M sun4u -m 256 -nographic -serial telnet:127.0.0.1:4444,server=on,wait=off -no-reboot -kernel $PROJECT_DIR$/cmake-build-debug/kernel.elf -s -S" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" WORKING_DIR="file://$PROJECT_DIR$" PASS_PARENT_ENVS_2="true" PROJECT_NAME="u5" TARGET_NAME="kernel" CONFIG_NAME="Debug" version="1" RUN_TARGET_PROJECT_NAME="u5" RUN_TARGET_NAME="kernel">
-    <custom-gdb-server version="1" gdb-connect="tcp:localhost:1234" executable="C:/Program Files/qemu/qemu-system-sparc64.exe" warmup-ms="0" download-type="NONE" reset-type="NEVER" />
+    <custom-gdb-server version="1" gdb-connect="tcp:localhost:1234" executable="$QEMU_SPARC64$" warmup-ms="0" download-type="NONE" reset-type="NEVER" />
     <method v="2">
       <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
     </method>

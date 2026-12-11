@@ -1,24 +1,13 @@
-/*
- * ELF entry from OBP. OBP has loaded us at our link address with its own
- * mappings, its own trap table and the MMU on, and passes the client
- * interface entry point in %o4.
- */
 #include "asm.h"
 
         .section .text.entry, "ax"
         .global _start
 _start:
-        /*
-         * QEMU's firmware enters a -kernel image through an alias at
-         * 0x40004000 (it mimics SILO); get onto the link address. With a
-         * real OBP boot this jumps to the next instruction.
-         */
         sethi   %hi(1f), %g1
         or      %g1, %lo(1f), %g1
         jmp     %g1
          nop
 1:
-        /* Clear .bss using registers only; %o4 is kept. */
         sethi   %hi(__bss_start), %o0
         or      %o0, %lo(__bss_start), %o0
         sethi   %hi(__bss_end), %o1
@@ -40,7 +29,7 @@ _start:
         or      %o0, %lo(boot_stack_top), %o0
         sub     %o0, STACK_BIAS + FRAME_SIZE, %sp
 
-        wrpr    %g0, PSTATE_PRIV, %pstate      ! interrupts off, no FPU
+        wrpr    %g0, PSTATE_PRIV, %pstate      ! interrupts off, no fpu
         call    kmain
          nop
 4:      ba,a    4b

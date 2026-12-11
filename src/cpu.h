@@ -1,4 +1,3 @@
-/* Inline access to the IIi's privileged registers and physical memory. */
 #ifndef CPU_H
 #define CPU_H
 
@@ -19,7 +18,6 @@ static inline void cpu_set_pstate(uint64_t v)
     __asm__ volatile("wrpr %0, 0, %%pstate" : : "r"(v) : "memory");
 }
 
-/* The kernel's only lock: one CPU, so interrupts off is enough. */
 static inline uint64_t irq_save(void)
 {
     uint64_t flags = cpu_pstate();
@@ -38,7 +36,6 @@ static inline int irqs_enabled(void)
     return (cpu_pstate() & PSTATE_IE) != 0;
 }
 
-/* For code that relies on the caller holding the lock (see driver.h). */
 #define assert_irqs_off() \
     do { if (irqs_enabled()) panic("%s: called with interrupts on", __func__); } while (0)
 
@@ -52,13 +49,16 @@ static inline void irq_disable(void)
     cpu_set_pstate(cpu_pstate() & ~(uint64_t)PSTATE_IE);
 }
 
-/* polite spin */
 static inline void cpu_relax(void)
 {
     __asm__ volatile("membar #Sync" : : : "memory");
 }
 
-/* %tick, without the NPT bit */
+static inline void cpu_sync(void)
+{
+    __asm__ volatile("membar #Sync" : : : "memory");
+}
+
 static inline uint64_t cpu_tick(void)
 {
     uint64_t v;
@@ -66,7 +66,6 @@ static inline uint64_t cpu_tick(void)
     return v << 1 >> 1;
 }
 
-/* Uncached physical access, for device registers. */
 static inline uint64_t phys_read64(uint64_t pa)
 {
     uint64_t v;
@@ -95,6 +94,20 @@ static inline void phys_write32(uint64_t pa, uint32_t v)
                      : : "r"(v), "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E) : "memory");
 }
 
+static inline uint16_t phys_read16(uint64_t pa)
+{
+    uint16_t v;
+    __asm__ volatile("lduha [%1] %2, %0"
+                     : "=r"(v) : "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E) : "memory");
+    return v;
+}
+
+static inline void phys_write16(uint64_t pa, uint16_t v)
+{
+    __asm__ volatile("stha %0, [%1] %2\n\tmembar #Sync"
+                     : : "r"(v), "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E) : "memory");
+}
+
 static inline uint8_t phys_read8(uint64_t pa)
 {
     uint8_t v;
@@ -109,10 +122,20 @@ static inline void phys_write8(uint64_t pa, uint8_t v)
                      : : "r"(v), "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E) : "memory");
 }
 
-/*
- * The same, little-endian: the CPU swaps the bytes, so a PCI register
- * (config space, an IDE or USB register) reads as the number it holds.
- */
+static inline uint64_t phys_read64_le(uint64_t pa)
+{
+    uint64_t v;
+    __asm__ volatile("ldxa [%1] %2, %0"
+                     : "=r"(v) : "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E_L) : "memory");
+    return v;
+}
+
+static inline void phys_write64_le(uint64_t pa, uint64_t v)
+{
+    __asm__ volatile("stxa %0, [%1] %2\n\tmembar #Sync"
+                     : : "r"(v), "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E_L) : "memory");
+}
+
 static inline uint32_t phys_read32_le(uint64_t pa)
 {
     uint32_t v;
@@ -141,7 +164,6 @@ static inline void phys_write16_le(uint64_t pa, uint16_t v)
                      : : "r"(v), "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E_L) : "memory");
 }
 
-/* A byte has no order: these are phys_read8/phys_write8 under another name. */
 static inline uint8_t phys_read8_le(uint64_t pa)
 {
     uint8_t v;
@@ -155,8 +177,6 @@ static inline void phys_write8_le(uint64_t pa, uint8_t v)
     __asm__ volatile("stba %0, [%1] %2\n\tmembar #Sync"
                      : : "r"(v), "r"(pa), "i"(ASI_PHYS_BYPASS_EC_E_L) : "memory");
 }
-
-/* Load from one of the alternate-space registers (MMU, interrupt unit). */
 
 #define ASI_READ(va, asi) ({                                              \
     uint64_t v_;                                                          \

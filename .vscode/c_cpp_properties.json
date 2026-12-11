@@ -1,0 +1,11 @@
+{
+    "configurations": [
+        {
+            "name": "sparc64",
+            "compileCommands": "${workspaceFolder}/build/compile_commands.json",
+            "cStandard": "c23",
+            "intelliSenseMode": "gcc-x64"
+        }
+    ],
+    "version": 4
+}

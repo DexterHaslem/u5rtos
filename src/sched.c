@@ -15,21 +15,11 @@
 #define STACK_AREA (1UL << STACK_AREA_SHIFT)
 #define STACK_TTE  (TTE_V | TTE_CP | TTE_P | TTE_W)
 
-/*
- * One TTE per page of the stack area, read by the TLB miss handler; zero for
- * guard pages and free slots. No TTE_CV: the stack pages are also visible
- * through the direct map, at a virtual address that may index the D-cache
- * differently, so keeping them out of the D-cache avoids stale aliases.
- */
 extern uint64_t stack_ttes[STACK_SLOTS * STACK_SLOT_PAGES];
 
 void switch_to(struct context_t *prev, struct context_t *next);
 void task_trampoline(void);
 
-/*
- * No initialised data anywhere: OBP's "boot" after "exit" re-enters the
- * image as it was left, and only .bss gets cleared again.
- */
 static struct task_t boot_task;
 static struct task_t *current;
 static struct list_t ready[TASK_PRIORITY_COUNT];
@@ -96,7 +86,6 @@ static uint64_t *slot_ttes(unsigned slot)
     return &stack_ttes[slot * STACK_SLOT_PAGES + STACK_GUARD_PAGES];
 }
 
-/* Returns a free slot mapped onto the pages at phys, or -1. */
 static int stack_map(uint64_t phys)
 {
     uint64_t flags = irq_save();
@@ -115,7 +104,6 @@ static int stack_map(uint64_t phys)
     return -1;
 }
 
-/* Clear the TTEs first, then the TLB, so nothing can reload them. */
 static void stack_unmap(unsigned slot)
 {
     uint64_t flags = irq_save();
@@ -130,12 +118,6 @@ static void stack_unmap(unsigned slot)
     irq_restore(flags);
 }
 
-/*
- * Called with interrupts off. They stay off across the switch and the task
- * that runs next turns them back on, from wherever it called schedule
- * itself. A task that is still runnable keeps its place at the front of its
- * ready list unless its timeslice is used up.
- */
 static void schedule(void)
 {
     struct task_t *prev = current;
@@ -173,11 +155,6 @@ uint64_t sched_lock(void)
     return irq_save();
 }
 
-/*
- * A caller that had interrupts off is an interrupt handler or is inside
- * some other critical section, and must not be switched out here. Its
- * reschedule happens at the end of the next interrupt instead.
- */
 void sched_unlock(uint64_t flags)
 {
     if (need_resched && (flags & PSTATE_IE))
@@ -185,7 +162,6 @@ void sched_unlock(uint64_t flags)
     irq_restore(flags);
 }
 
-/* From the end of every interrupt, with interrupts off. */
 void sched_preempt(void)
 {
     if (need_resched)
@@ -214,7 +190,6 @@ void sched_tick(void)
     }
 }
 
-/* The extra tick covers the part of the current tick that is already gone. */
 uint64_t sched_deadline(uint64_t timeout_ms)
 {
     if (timeout_ms == 0 || timeout_ms == WAIT_FOREVER)
@@ -280,7 +255,6 @@ static void task_free(struct task_t *task)
     kfree(task);
 }
 
-/* Frees dead tasks; otherwise spins, since the IIi cannot halt. */
 static void idle(void *arg)
 {
     for (;;) {
@@ -310,7 +284,6 @@ void sched_init(void)
     current = &boot_task;
     next_id = 1;
 
-    /* A previous run (exit, then boot) may have left stack pages in the TLB. */
     for (uint64_t va = STACK_AREA; va < STACK_AREA + STACK_SLOTS * STACK_SLOT_PAGES * PAGE_SIZE;
          va += PAGE_SIZE)
         ASI_WRITE(va | MMU_DEMAP_NUCLEUS, ASI_DMMU_DEMAP, 0);
@@ -319,7 +292,6 @@ void sched_init(void)
         panic("sched: cannot create the idle task");
 }
 
-/* Where every new task starts (via task_trampoline), interrupts off. */
 void task_start(void);
 void task_start(void)
 {
@@ -330,11 +302,6 @@ void task_start(void)
     task_exit();
 }
 
-/*
- * The first switch_to into a new task returns to task_trampoline with its
- * caller's window filled from a zeroed save area at the top of the stack,
- * so %fp is 0 and backtraces stop there.
- */
 static void context_init(struct context_t *ctx, void *stack_top)
 {
     uint64_t sp = (uint64_t)stack_top - FRAME_SIZE;
@@ -417,10 +384,6 @@ void task_exit(void)
     panic("sched: dead task resumed");
 }
 
-/*
- * Like task_exit, but for a task that must not run another instruction of
- * its own: no mutex check (task_fault did it) and interrupts already off.
- */
 void task_kill_current(void)
 {
     struct task_t *self = current;

@@ -9,17 +9,17 @@
 #include "pci.h"
 #include "pmm.h"
 
-/* Sabre IOMMU registers (Linux pci_sabre.c, QEMU sun4u_iommu.c). */
+/* sabre iommu registers (linux pci_sabre.c, qemu sun4u_iommu.c). */
 #define IOMMU_CONTROL 0x0200
 #define IOMMU_TSBBASE 0x0208
 #define IOMMU_FLUSH   0x0210
-#define IOMMU_TAG     0xa580    /* 16 diagnostic IOTLB tags, then data */
+#define IOMMU_TAG     0xa580    /* 16 diagnostic iotlb tags, then data */
 #define IOMMU_DATA    0xa600
 #define SABRE_WRSYNC  0x1c20
 
 #define CTRL_TSBSZ_SHIFT 16
-#define CTRL_TSBSZ    (7UL << CTRL_TSBSZ_SHIFT) /* 1K << n entries */
-#define CTRL_TBWSZ    (1UL << 2)                /* 64K pages if set */
+#define CTRL_TSBSZ    (7UL << CTRL_TSBSZ_SHIFT) /* 1k << n entries */
+#define CTRL_TBWSZ    (1UL << 2)                /* 64k pages if set */
 #define CTRL_DENAB    (1UL << 1)                /* diagnostic access */
 #define CTRL_ENAB     (1UL << 0)
 
@@ -36,10 +36,9 @@ static uint64_t obp_control, obp_tsbbase;
 static uint64_t *tsb;
 static uint64_t tsb_phys;
 static uint32_t dvma_base, dvma_size;
-static uint64_t mapped_top;        /* phys below this has a DVMA address */
+static uint64_t mapped_top;        /* phys below this has a dvma address */
 static int active;
 
-/* Clear the 16 IOTLB entries through the diagnostic registers. */
 static void flush_iotlb(void)
 {
     uint64_t control = phys_read64(regs + IOMMU_CONTROL);
@@ -53,7 +52,6 @@ static void flush_iotlb(void)
     phys_write64(regs + IOMMU_CONTROL, control);
 }
 
-/* The end of the highest bank in /memory "reg". */
 static uint64_t ram_top(void)
 {
     uint32_t cells[32];
@@ -72,7 +70,6 @@ static uint64_t ram_top(void)
     return top;
 }
 
-/* size bytes, aligned to size (a power of two), from the page allocator. */
 static uint64_t alloc_aligned(uint64_t size)
 {
     size_t pages = pages_for(size);
@@ -89,7 +86,6 @@ static uint64_t alloc_aligned(uint64_t size)
     return start;
 }
 
-/* Devices OBP left bus mastering would DMA through the old TSB. */
 static void stop_bus_masters(void)
 {
     for (struct pci_dev_t *d = pci_next(nullptr); d; d = pci_next(d)) {
@@ -115,7 +111,7 @@ void iommu_init(void)
     obp_control = phys_read64(regs + IOMMU_CONTROL);
     obp_tsbbase = phys_read64(regs + IOMMU_TSBBASE);
 
-    sabre = pci_next(nullptr) ? pci_next(nullptr)->node : 0;   /* Sabre is 00:00.0 */
+    sabre = pci_next(nullptr) ? pci_next(nullptr)->node : 0;   /* sabre is 00:00.0 */
     if (!sabre || prom_getprop(sabre, "virtual-dma", vdma, sizeof vdma) != (int)sizeof vdma) {
         vdma[0] = DEFAULT_DVMA_BASE;
         vdma[1] = DEFAULT_DVMA_SIZE;
@@ -126,7 +122,7 @@ void iommu_init(void)
     kprintf("iommu: OBP left control %lx, TSB %lx; window %x+%x\n",
             obp_control, obp_tsbbase, dvma_base, dvma_size);
 
-    /* 8K pages: 1K entries (8 MB) << code, up to 128K entries (1 GB). */
+    /* 8k pages: 1k entries (8 mb) << code, up to 128k entries (1 gb). */
     entries = dvma_size / PAGE_SIZE;
     for (code = 0; code < 7 && (1024UL << code) < entries; code++)
         ;
@@ -175,14 +171,14 @@ void iommu_restore(void)
     active = 0;
 }
 
-uint32_t dma_addr(const void *virt)
+uint32_t dma_addr(const void *virt, size_t len)
 {
     uint64_t phys = virt_to_phys(virt);
 
     if (!active)
         panic("dma_addr: no IOMMU");
-    if (phys >= mapped_top)
-        panic("dma_addr: %p is outside the DMA window", virt);
+    if (phys >= mapped_top || len > mapped_top - phys)
+        panic("dma_addr: %p+%zx is outside the DMA window", virt, len);
     return dvma_base + (uint32_t)phys;
 }
 
@@ -203,7 +199,7 @@ void *dma_alloc(size_t bytes, uint32_t *dma)
     }
     virt = phys_to_virt(phys);
     memset(virt, 0, pages * PAGE_SIZE);
-    *dma = dma_addr(virt);
+    *dma = dma_addr(virt, pages * PAGE_SIZE);
     return virt;
 }
 

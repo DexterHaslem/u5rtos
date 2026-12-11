@@ -10,17 +10,12 @@ int prom_call(uint64_t *args);
 
 #define BOUNCE_SIZE 512
 
-/* All in the kernel image, which OBP mapped and we keep locked. */
 static uint64_t args[16];
 static char bounce[BOUNCE_SIZE];
 static uint32_t stdin_ih;
 static uint32_t stdout_ih;
 static uint32_t mmu_ih;
 
-/*
- * Callers hold interrupts off: args and bounce are shared, and an interrupt
- * handler may print too.
- */
 static uint64_t call(const char *service, int nargs, int nrets,
                      const uint64_t *in, uint64_t *out)
 {
@@ -53,7 +48,7 @@ void prom_init(void)
     mmu_ih = chosen_ihandle("mmu");
 }
 
-/* OBP's serial console wants \r\n. */
+/* obp's serial console wants \r\n. */
 void prom_write(const char *buf, size_t len)
 {
     uint64_t flags = irq_save();
@@ -74,10 +69,6 @@ void prom_write(const char *buf, size_t len)
     irq_restore(flags);
 }
 
-/*
- * OBP gets the machine back quiet: no device interrupts and no tick, so
- * its prompt works and "boot" can start us again.
- */
 void prom_exit(void)
 {
     irq_disable();
@@ -141,6 +132,16 @@ uint32_t prom_stdin_package(void)
     return stdin_ih ? prom_instance_to_package(stdin_ih) : 0;
 }
 
+uint32_t prom_stdout_package(void)
+{
+    return stdout_ih ? prom_instance_to_package(stdout_ih) : 0;
+}
+
+uint32_t prom_stdout_ihandle(void)
+{
+    return stdout_ih;
+}
+
 int prom_package_to_path(uint32_t node, char *buf, size_t len)
 {
     uint64_t flags = irq_save();
@@ -158,7 +159,6 @@ int prom_package_to_path(uint32_t node, char *buf, size_t len)
     return (int)got;
 }
 
-/* OBP's read on a serial or keyboard instance never blocks. */
 int prom_read(char *buf, size_t len)
 {
     uint64_t flags = irq_save();
@@ -201,7 +201,7 @@ int prom_getprop(uint32_t node, const char *name, void *buf, size_t len)
 }
 
 /*
- * call-method translate ( virt -- false | phys.lo phys.hi mode true ). The
+ * call-method translate ( virt -- false | phys.lo phys.hi mode true ). the
  * results come back top of stack first, after the catch result.
  */
 uint64_t prom_translate(uint64_t va)
@@ -215,6 +215,43 @@ uint64_t prom_translate(uint64_t va)
     if (out[0] != 0 || out[1] == 0)
         return UINT64_MAX;
     return (out[3] << 32) | (out[4] & 0xffffffffu);
+}
+
+uint32_t prom_open(const char *path)
+{
+    uint64_t flags = irq_save();
+    size_t n = strlen(path);
+    uint64_t in[1] = { (uint64_t)bounce };
+    uint64_t out[1];
+
+    if (n >= BOUNCE_SIZE)
+        n = BOUNCE_SIZE - 1;
+    memcpy(bounce, path, n);
+    bounce[n] = '\0';
+    call("open", 1, 1, in, out);
+    irq_restore(flags);
+    return (uint32_t)out[0];
+}
+
+int prom_call_method(uint32_t ihandle, const char *method, int nargs,
+                     const uint64_t *in, int nrets, uint64_t *out)
+{
+    uint64_t flags = irq_save();
+    uint64_t cin[8], cout[8];
+
+    if (nargs > 6 || nrets > 7) {
+        irq_restore(flags);
+        return -1;
+    }
+    cin[0] = (uint64_t)method;
+    cin[1] = ihandle;
+    for (int i = 0; i < nargs; i++)
+        cin[2 + i] = in[i];
+    call("call-method", 2 + nargs, 1 + nrets, cin, cout);
+    for (int i = 0; i < nrets; i++)
+        out[i] = cout[1 + i];
+    irq_restore(flags);
+    return (int)cout[0];
 }
 
 static uint64_t cells64(const uint32_t *c)

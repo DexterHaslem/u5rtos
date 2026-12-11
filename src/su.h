@@ -1,14 +1,3 @@
-/*
- * The "su" UARTs: the two 16550-compatible serial ports in the Ultra 5's
- * NS PC87332 SuperIO, on the EBus. On the real machine one is wired to the
- * keyboard connector and one to the mouse (OBP marks the nodes with
- * "keyboard" and "mouse" properties); QEMU has one, its serial console.
- *
- * su.c is the hardware part: it finds the nodes, programs the UART, and
- * moves received bytes from the interrupt handler into a ring that a task
- * reads with su_getc. What the bytes mean is up to the protocol that the
- * port is attached to: sunkbd.c, sunmouse.c, or the console (a plain tty).
- */
 #ifndef SU_H
 #define SU_H
 
@@ -36,16 +25,12 @@ struct su_t {
     struct su_t *next;
 };
 
-/* 8 data bits, no parity, 1 stop bit. */
 void su_set_baud(struct su_t *su, unsigned baud);
 
-/* Waits for the transmitter, so not from an interrupt handler. */
 void su_putc(struct su_t *su, uint8_t byte);
 
-/* The next received byte, or E_TIMEOUT. One task per port reads it. */
 int su_getc(struct su_t *su, uint64_t timeout_ms);
 
-/* The ports that were found, for the shell's "devs". */
 struct su_t *su_list(void);
 const char *su_role_name(unsigned role);
 

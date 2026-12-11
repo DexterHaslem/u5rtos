@@ -1,5 +1,6 @@
 #include "console.h"
 #include "driver.h"
+#include "fbcon.h"
 #include "input.h"
 #include "iommu.h"
 #include "cpu.h"
@@ -16,6 +17,7 @@
 #include "task.h"
 #include "timer.h"
 #include "trap.h"
+#include "work.h"
 
 void kmain(void);
 
@@ -30,8 +32,6 @@ void drivers_init(void)
             kprintf("%s: init failed (%d)\n", d->name, err);
     }
 }
-
-/* A small self-test: a producer, a consumer, and a sleeper. */
 
 static struct queue_t demo_queue;
 static uint64_t demo_storage[4];
@@ -79,6 +79,7 @@ void kmain(void)
     sched_init();
     timer_init();
     irq_enable();
+    work_init_system();
     input_init();
     console_init();
 
@@ -90,6 +91,7 @@ void kmain(void)
     pci_init();
     iommu_init();
     drivers_init();
+    fbcon_init();
     console_start();
 
     semaphore_wait(&demo_done, WAIT_FOREVER);

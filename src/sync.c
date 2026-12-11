@@ -5,7 +5,6 @@
 #include "kprintf.h"
 #include "task.h"
 
-/* A handler would be acting as whichever task it happened to interrupt. */
 static struct task_t *caller(void)
 {
     if (irq_in_handler())
@@ -46,7 +45,6 @@ int mutex_try_lock(struct mutex_t *mutex)
     return locked;
 }
 
-/* The longest waiting of the most important waiters becomes the owner. */
 void mutex_unlock(struct mutex_t *mutex)
 {
     uint64_t flags = sched_lock();
@@ -79,7 +77,6 @@ int semaphore_wait(struct semaphore_t *sem, uint64_t timeout_ms)
     return err;
 }
 
-/* A waiting task takes the signal directly, so the count stays at zero. */
 void semaphore_signal(struct semaphore_t *sem)
 {
     uint64_t flags = sched_lock();

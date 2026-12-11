@@ -8,11 +8,11 @@
 #include "lib.h"
 #include "obp.h"
 
-/* Sabre registers used here (offsets from its register block). */
+/* sabre registers used here (offsets from its register block). */
 #define SABRE_WRSYNC  0x1c20
 #define SABRE_PIOAFSR 0x2010
 
-/* PCI phys.hi in "reg" and "assigned-addresses": npt000ss bbbbbbbb dddddfff rrrrrrrr */
+/* pci phys.hi in "reg" and "assigned-addresses": npt000ss bbbbbbbb dddddfff rrrrrrrr */
 #define PHYS_HI_SPACE(hi) (((hi) >> 24) & 3)
 #define PHYS_HI_BUS(hi)   (((hi) >> 16) & 0xff)
 #define PHYS_HI_DEV(hi)   (((hi) >> 11) & 0x1f)
@@ -115,7 +115,6 @@ void pci_cfg_write32(struct pci_dev_t *d, unsigned off, uint32_t v)
     phys_write32_le(cfg_addr(d->bus, d->dev, d->fn, off & ~3u), v);
 }
 
-/* Which of the node's "reg" entries names config register reg (a BAR). */
 static int reg_index_for(uint32_t node, unsigned reg)
 {
     static uint32_t cells[MAX_REG_CELLS];
@@ -129,7 +128,7 @@ static int reg_index_for(uint32_t node, unsigned reg)
     return -1;
 }
 
-/* BARs as obp assigned (assigned-addresses, reg for the BAR), translate w dev_reg for cpu phys */
+/* bars as obp assigned (assigned-addresses, reg for the bar), translate w dev_reg for cpu phys */
 static void read_bars(struct pci_dev_t *d)
 {
     static uint32_t cells[MAX_REG_CELLS];
@@ -144,7 +143,7 @@ static void read_bars(struct pci_dev_t *d)
         uint64_t phys, size;
 
         if (reg < PCI_BAR0 || reg >= PCI_BAR0 + 4 * PCI_BAR_COUNT || (reg & 3))
-            continue;               /* the expansion ROM, or odd */
+            continue;               /* the expansion rom, or odd */
         bar = (int)(reg - PCI_BAR0) / 4;
         d->bar_space[bar] = (uint8_t)PHYS_HI_SPACE(e[0]);
         d->bar_size[bar] = (uint64_t)e[3] << 32 | e[4];
@@ -214,7 +213,6 @@ static int is_pci_bus_node(uint32_t node)
     return strcmp(type, "pci") == 0;
 }
 
-/* Every child of a PCI bus node is a function; recurse into bridges. */
 static void scan_bus_node(uint32_t bus_node, struct pci_dev_t *bridge)
 {
     for (uint32_t node = prom_child(bus_node); node && node != UINT32_MAX;
@@ -240,7 +238,7 @@ static int find_sabre(uint32_t node, void *ctx)
     return 1;
 }
 
-/* config read that is left unanswered leaves a master abort in PIO AFSR, write one to clear */
+/* config read that is left unanswered leaves a master abort in pio afsr, write one to clear */
 static void clear_pio_errors(void)
 {
     uint64_t afsr = phys_read64(sabre_regs + SABRE_PIOAFSR);
@@ -327,8 +325,8 @@ void pci_disable_master(struct pci_dev_t *d)
     pci_cfg_write16(d, PCI_COMMAND, pci_cfg_read16(d, PCI_COMMAND) & ~PCI_COMMAND_MASTER);
 }
 
-/* config rad on far side of non-APB bridge pushes its posted writes up to
- * APB, reading of write-sync reg drains APB and sabre into memory */
+/* config rad on far side of non-apb bridge pushes its posted writes up to
+ * apb, reading of write-sync reg drains apb and sabre into memory */
 void pci_dma_sync(struct pci_dev_t *d)
 {
     if (!d->needs_wsync)

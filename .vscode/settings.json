@@ -1,0 +1,9 @@
+{
+    "cmake.configureOnOpen": false,
+    "cmake.useCMakePresets": "always",
+    "files.eol": "\n",
+    "files.associations": { "*.S": "asm" },
+    "files.watcherExclude": { "**/toolchain/**": true, "**/build/**": true },
+    "search.exclude": { "toolchain/**": true },
+    "C_Cpp.files.exclude": { "toolchain/**": true }
+}

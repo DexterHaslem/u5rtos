@@ -1,8 +1,3 @@
-/*
- * A bitmap over 8K physical pages, one bit each, set = in use. Only pages
- * OBP lists as available are ever free, so OBP's own memory and the
- * kernel image are never handed out.
- */
 #include "pmm.h"
 
 #include "cpu.h"
@@ -33,10 +28,7 @@ static void mark(size_t first, size_t count, int used)
     }
 }
 
-/*
- * A real OBP leaves the pages it loaded us into out of "available", but
- * QEMU's firmware does not, so they are taken out by hand.
- */
+/* qemu's firmware leaves our own pages in "available" */
 static int overlaps_kernel(uint64_t base, uint64_t len)
 {
     for (uint64_t va = (uint64_t)_kernel_start; va < (uint64_t)_kernel_end;
@@ -78,7 +70,6 @@ void pmm_init(void)
     page_count = top / PAGE_SIZE;
     bitmap_pages = pages_for((page_count + 7) / 8);
 
-    /* The bitmap goes at the end of the highest region big enough. */
     for (size_t i = count; i-- > 0 && bitmap_phys == UINT64_MAX;) {
         uint64_t base = regions[i].base;
         uint64_t end = (regions[i].base + regions[i].size) & ~(PAGE_SIZE - 1);
@@ -93,7 +84,6 @@ void pmm_init(void)
     bitmap = phys_to_virt(bitmap_phys);
     memset(bitmap, 0xff, bitmap_pages * PAGE_SIZE);
     for (size_t i = 0; i < count; i++) {
-        /* Only whole pages inside the region. */
         uint64_t first = pages_for(regions[i].base);
         uint64_t last = (regions[i].base + regions[i].size) / PAGE_SIZE;
 

@@ -1,0 +1,103 @@
+{
+    "version": "2.0.0",
+    "windows": {
+        "options": {
+            "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] },
+            "env": {
+                "QEMU": "C:\\Program Files\\qemu\\qemu-system-sparc64.exe"
+            }
+        }
+    },
+    "tasks": [
+        {
+            "label": "configure",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--preset", "debug"],
+            "problemMatcher": [],
+            "presentation": { "reveal": "silent", "clear": true }
+        },
+        {
+            "label": "build",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--build", "--preset", "debug"],
+            "dependsOn": "configure",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": {
+                "base": "$gcc",
+                "fileLocation": "absolute"
+            },
+            "presentation": { "reveal": "silent", "clear": true }
+        },
+        {
+            // serial console in this terminal (type here). ctrl+a x quits qemu.
+            "label": "run",
+            "type": "shell",
+            "command": "test -n \"$QEMU\" || QEMU=qemu-system-sparc64; \"$QEMU\" -M sun4u -m 256 -nographic -no-reboot -kernel build/kernel.elf",
+            "windows": {
+                "command": "& $env:QEMU -M sun4u -m 256 -nographic -no-reboot -kernel build/kernel.elf"
+            },
+            "dependsOn": "build",
+            "problemMatcher": [],
+            "presentation": { "focus": true, "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "run gfx",
+            "type": "shell",
+            "command": "test -n \"$QEMU\" || QEMU=qemu-system-sparc64; \"$QEMU\" -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf",
+            "windows": {
+                "command": "& $env:QEMU -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf"
+            },
+            "dependsOn": "build",
+            "problemMatcher": [],
+            "presentation": { "focus": true, "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "qemu debug",
+            "type": "shell",
+            "command": "echo 'qemu: starting'; echo 'qemu: waiting for gdb on :1234'; test -n \"$QEMU\" || QEMU=qemu-system-sparc64; \"$QEMU\" -M sun4u -m 256 -nographic -no-reboot -kernel build/kernel.elf -s -S",
+            "windows": {
+                "command": "Write-Output 'qemu: starting'; Write-Output 'qemu: waiting for gdb on :1234'; & $env:QEMU -M sun4u -m 256 -nographic -no-reboot -kernel build/kernel.elf -s -S"
+            },
+            "dependsOn": "build",
+            "isBackground": true,
+            "problemMatcher": {
+                "owner": "qemu",
+                "pattern": { "regexp": "^(qemu-never-matches):(.*)$", "file": 1, "message": 2 },
+                "background": {
+                    "activeBegins": true,
+                    "beginsPattern": "^qemu: starting",
+                    "endsPattern": "^qemu: waiting for gdb"
+                }
+            },
+            "presentation": { "focus": false, "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "qemu debug gfx",
+            "type": "shell",
+            "command": "echo 'qemu: starting'; echo 'qemu: waiting for gdb on :1234'; test -n \"$QEMU\" || QEMU=qemu-system-sparc64; \"$QEMU\" -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf -s -S",
+            "windows": {
+                "command": "Write-Output 'qemu: starting'; Write-Output 'qemu: waiting for gdb on :1234'; & $env:QEMU -M sun4u -m 256 -g 1152x900x32 -serial stdio -no-reboot -kernel build/kernel.elf -s -S"
+            },
+            "dependsOn": "build",
+            "isBackground": true,
+            "problemMatcher": {
+                "owner": "qemu",
+                "pattern": { "regexp": "^(qemu-never-matches):(.*)$", "file": 1, "message": 2 },
+                "background": {
+                    "activeBegins": true,
+                    "beginsPattern": "^qemu: starting",
+                    "endsPattern": "^qemu: waiting for gdb"
+                }
+            },
+            "presentation": { "focus": false, "panel": "dedicated", "clear": true }
+        },
+        {
+            "label": "stop qemu",
+            "command": "${command:workbench.action.tasks.terminate}",
+            "args": ["terminateAll"],
+            "problemMatcher": []
+        }
+    ]
+}

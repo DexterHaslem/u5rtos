@@ -5,3 +5,4 @@ cmake-build-*/
 .run/
 cmake-build-debug/
 docs/
+toolchain/

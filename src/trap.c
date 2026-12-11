@@ -56,12 +56,6 @@ static void dump(const struct fault_info_t *f, const struct task_t *task)
     kprintf("  i6 %016lx  i7 %016lx\n", f->i6, f->i7);
 }
 
-/*
- * A task that faults in its own code dies alone. The kernel cannot trust
- * its own state, and panics, when the fault came with interrupts off (in an
- * interrupt handler or inside a critical section, so something may be half
- * updated), in the boot or idle task, or in a task holding a mutex.
- */
 void task_fault(struct fault_info_t *f)
 {
     static int depth;
@@ -82,7 +76,6 @@ void task_fault(struct fault_info_t *f)
     if (task->mutexes_held)
         panic("fault in %s while it holds a mutex", task->name);
 
-    /* A device interrupt it was entering for is lost; let others in. */
     if (f->tt1 == TT_INTERRUPT_VECTOR &&
         (ASI_READ(0, ASI_INTR_RECEIVE) & INTR_BUSY)) {
         kprintf("fault: dropped an interrupt vector\n");
@@ -105,7 +98,6 @@ void trap_dispatch(struct trap_frame_t *frame)
     else
         panic("trap_dispatch: unexpected trap %03x", tt);
 
-    /* May switch tasks; this one carries on from here when it runs again. */
     sched_preempt();
 }
 

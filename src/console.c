@@ -25,7 +25,7 @@ void console_init(void)
 
 void console_write(const char *buf, size_t len)
 {
-    prom_write(buf, len);
+    kwrite(buf, len);
 }
 
 void console_puts(const char *s)
@@ -33,7 +33,6 @@ void console_puts(const char *s)
     console_write(s, strlen(s));
 }
 
-/* Terminals send CR for Enter and DEL for Backspace. */
 void console_input(char c)
 {
     if (c == '\r')

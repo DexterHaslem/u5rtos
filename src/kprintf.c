@@ -8,15 +8,37 @@
 #define LINE_MAX 256
 #define KLOG_SIZE 16384         /* power of two */
 
-/*
- * The kernel log: everything kprintf and kdebug print, with a timestamp at
- * the start of each line, in a ring that keeps the newest KLOG_SIZE bytes.
- * Interrupts are off while it is written, so lines never interleave.
- */
 static char klog[KLOG_SIZE];
 static uint64_t klog_total;     /* bytes ever written; the ring holds the tail */
 static int klog_at_line_start;
 static int verbose;
+static void (*second_console)(const char *buf, size_t len);
+static int prom_muted, panicking;
+
+static void out(const char *buf, size_t len)
+{
+    if (!prom_muted || panicking)
+        prom_write(buf, len);
+    if (second_console && !panicking)
+        second_console(buf, len);
+}
+
+void kprintf_attach_console(void (*write)(const char *buf, size_t len), int mute_prom)
+{
+    uint64_t flags = irq_save();
+
+    second_console = write;
+    prom_muted = mute_prom;
+    irq_restore(flags);
+}
+
+void kwrite(const char *buf, size_t len)
+{
+    uint64_t flags = irq_save();
+
+    out(buf, len);
+    irq_restore(flags);
+}
 
 static void klog_put(const char *s, size_t len)
 {
@@ -59,7 +81,7 @@ static void emit(int to_console, const char *fmt, va_list args)
     flags = irq_save();
     klog_put(buf, len);
     if (to_console)
-        prom_write(buf, len);
+        out(buf, len);
     irq_restore(flags);
 }
 
@@ -86,10 +108,6 @@ void kdebug(const char *fmt, ...)
     va_end(args);
 }
 
-/*
- * Printed straight to the console in pieces, so the log isn't copied (it
- * is bigger than a task stack). Whatever arrives meanwhile is printed too.
- */
 void klog_dump(void)
 {
     uint64_t pos = klog_total > KLOG_SIZE ? klog_total - KLOG_SIZE : 0;
@@ -106,7 +124,7 @@ void klog_dump(void)
         irq_restore(flags);
         if (n == 0)
             break;
-        prom_write(chunk, n);
+        kwrite(chunk, n);
     }
 }
 
@@ -115,6 +133,7 @@ void panic(const char *fmt, ...)
     va_list args;
 
     irq_disable();
+    panicking = 1;
     kprintf("panic: ");
     va_start(args, fmt);
     kvprintf(fmt, args);

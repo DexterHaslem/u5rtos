@@ -7,17 +7,13 @@ PHDRS
     image PT_LOAD FLAGS(7);
 }
 
-/*
- * One RWX segment at 4MB. Every page of it ends up in a locked TLB entry
- * (mmu.c), so keep it small: the IIi has 64 entries in each TLB.
- */
 SECTIONS
 {
     . = 0x400000;
     _kernel_start = .;
 
     .text : {
-        KEEP(*(.text.traptable))     /* 32K aligned, first */
+        KEEP(*(.text.traptable))     /* 32k aligned, first */
         KEEP(*(.text.entry))
         *(.text .text.*)
     } :image
