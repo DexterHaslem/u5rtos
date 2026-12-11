@@ -51,9 +51,13 @@ endif()
 set(U5_TFTP_DIR "${U5_TFTP_DEFAULT}" CACHE PATH "TFTP folder kernel.net is copied to after a build")
 add_custom_command(TARGET kernel POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -S $<TARGET_FILE:kernel> ${CMAKE_CURRENT_BINARY_DIR}/kernel.net
+    VERBATIM)
+
+# every build, not only when the kernel relinks; copies only if it changed
+add_custom_target(tftp ALL
     COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_BINARY_DIR}/kernel.net -DDST=${U5_TFTP_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/tftp-copy.cmake
-    VERBATIM)
+    DEPENDS kernel VERBATIM)
 
 # disk boot block, loaded by obp from sectors 1-15 (see tools/mkdisk.py)
 add_executable(bootblk boot/bootblk.c)
