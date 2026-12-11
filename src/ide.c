@@ -101,6 +101,8 @@ struct ide_drive_t {
     struct ide_channel_t *ch;
     unsigned unit;              /* 0 master, 1 slave */
     int lba48;
+    int present;
+    uint16_t idw[11];           /* identify words in id_words[], for ideregs */
 };
 
 struct ide_ctrl_t;
@@ -452,6 +454,9 @@ static int identify(struct ide_drive_t *dr, uint8_t command, uint16_t *id)
     return E_OK;
 }
 
+static const uint8_t id_words[11] = { 49, 53, 62, 63, 64, 65, 66, 67, 68, 88, 93 };
+static uint8_t cfg_at_boot[0x30];   /* config 0x50..0x7f as obp left it */
+
 /* an identify string: two characters per word, first one in the high byte. */
 static void id_string(const uint16_t *id, unsigned first, unsigned words, char *out)
 {
@@ -514,6 +519,9 @@ static void probe_drive(struct ide_channel_t *ch, unsigned unit)
     }
 
     id_string(id, 27, 20, dr->blk.model);
+    dr->present = 1;
+    for (unsigned i = 0; i < sizeof id_words; i++)
+        dr->idw[i] = id[id_words[i]];
     if (!(id[49] & (1 << 9)) || !(id[49] & (1 << 8))) {
         kprintf("ide: %s: \"%s\" lacks LBA or DMA, skipped\n", dr->blk.name, dr->blk.model);
         goto out;
@@ -610,6 +618,8 @@ static int ide_init(void)
                 d->bar_phys[0], d->bar_phys[1], d->bar_phys[4]);
         return E_NODEV;
     }
+    for (unsigned i = 0; i < sizeof cfg_at_boot; i++)
+        cfg_at_boot[i] = pci_cfg_read8(d, 0x50 + i);
     c = kzalloc(sizeof *c);
     if (!c)
         return E_NOMEM;
@@ -687,4 +697,39 @@ void ide_print(void)
         kprintf("    commands %lu, interrupts %lu, lost %lu, errors %lu, timeouts %lu\n",
                 ch->commands, ch->irqs, ch->lost, ch->errors, ch->timeouts);
     }
+}
+
+void ide_regs(void)
+{
+    struct ide_ctrl_t *c = ctrl;
+
+    if (!c) {
+        kprintf("ide: no controller\n");
+        return;
+    }
+    kprintf("CMD646 rev %02x, config 50..7f at boot / now:\n", c->pci->class_rev & 0xff);
+    for (unsigned row = 0; row < sizeof cfg_at_boot; row += 8) {
+        kprintf("  %02x:", 0x50 + row);
+        for (unsigned i = 0; i < 8; i++)
+            kprintf(" %02x", cfg_at_boot[row + i]);
+        kprintf("  /");
+        for (unsigned i = 0; i < 8; i++)
+            kprintf(" %02x", pci_cfg_read8(c->pci, 0x50 + row + i));
+        kprintf("\n");
+    }
+    kprintf("  bm: cmd0 %02x mrdmode %02x st0 %02x udidetcr0 %02x cmd1 %02x st1 %02x udidetcr1 %02x\n",
+            phys_read8(c->bm_base + 0), phys_read8(c->bm_base + 1), phys_read8(c->bm_base + 2),
+            phys_read8(c->bm_base + 3), phys_read8(c->bm_base + 8), phys_read8(c->bm_base + 10),
+            phys_read8(c->bm_base + 11));
+    for (unsigned i = 0; i < 2; i++)
+        for (unsigned u = 0; u < 2; u++) {
+            struct ide_drive_t *dr = &c->ch[i].drive[u];
+
+            if (!dr->present)
+                continue;
+            kprintf("%s \"%s\" identify:", dr->blk.name, dr->blk.model);
+            for (unsigned w = 0; w < sizeof id_words; w++)
+                kprintf(" %u=%04x", id_words[w], dr->idw[w]);
+            kprintf("\n");
+        }
 }
