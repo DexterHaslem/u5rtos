@@ -15,6 +15,7 @@ void prom_init(void);
 
 void prom_write(const char *buf, size_t len);
 [[noreturn]] void prom_exit(void);
+[[noreturn]] void prom_exit_now(void);
 
 uint32_t prom_finddevice(const char *path);
 uint32_t prom_peer(uint32_t node);

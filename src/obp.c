@@ -3,6 +3,7 @@
 #include "cpu.h"
 #include "iommu.h"
 #include "irq.h"
+#include "kprintf.h"
 #include "timer.h"
 #include "lib.h"
 
@@ -75,6 +76,15 @@ void prom_exit(void)
     irq_shutdown();
     timer_stop();
     iommu_restore();
+    call("exit", 0, 0, nullptr, nullptr);
+    for (;;)
+        ;
+}
+
+/* no device cleanup: for when that cleanup is what faulted */
+void prom_exit_now(void)
+{
+    irq_disable();
     call("exit", 0, 0, nullptr, nullptr);
     for (;;)
         ;
@@ -212,6 +222,8 @@ uint64_t prom_translate(uint64_t va)
 
     call("call-method", 3, 5, in, out);
     irq_restore(flags);
+    kdebug("prom: translate %lx: %lx %lx %lx %lx %lx\n", va, out[0], out[1], out[2],
+           out[3], out[4]);
     if (out[0] != 0 || out[1] == 0)
         return UINT64_MAX;
     return (out[3] << 32) | (out[4] & 0xffffffffu);

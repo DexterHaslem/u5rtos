@@ -15,6 +15,12 @@ void kdebug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void klog_init(void);
 void klog_dump(void);
 
+const char *kbootargs(void);
+int kbootarg(const char *key, char *buf, size_t len);
+void kprintf_mute_prom(int mute);
+void kprintf_loud(int on);
+int kverbose(void);
+
 [[noreturn]] void panic(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 #endif

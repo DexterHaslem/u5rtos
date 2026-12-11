@@ -7,26 +7,56 @@
 
 #define LINE_MAX 256
 #define KLOG_SIZE 16384         /* power of two */
+#define SHOWN_SIZE 4096         /* power of two */
 
 static char klog[KLOG_SIZE];
 static uint64_t klog_total;     /* bytes ever written; the ring holds the tail */
 static int klog_at_line_start;
 static int verbose;
 static void (*second_console)(const char *buf, size_t len);
-static int prom_muted, panicking;
+static int prom_muted, panicking, loud;
+static char bootargs[128];
+static char shown[SHOWN_SIZE];  /* the tail of what went to the consoles */
+static uint64_t shown_total;
 
 static void out(const char *buf, size_t len)
 {
-    if (!prom_muted || panicking)
+    for (size_t i = 0; i < len; i++)
+        shown[shown_total++ % SHOWN_SIZE] = buf[i];
+    if (!prom_muted || panicking || loud)
         prom_write(buf, len);
     if (second_console && !panicking)
         second_console(buf, len);
 }
 
+/* the last max bytes shown, from a line start */
+static void replay(void (*write)(const char *buf, size_t len), size_t max)
+{
+    uint64_t end = shown_total;
+    uint64_t pos = end > SHOWN_SIZE ? end - SHOWN_SIZE : 0;
+
+    if (end - pos > max) {
+        pos = end - max;
+        while (pos < end && shown[pos++ % SHOWN_SIZE] != '\n')
+            ;
+    }
+    while (pos < end) {
+        char chunk[128];
+        size_t n = 0;
+
+        while (n < sizeof chunk && pos < end)
+            chunk[n++] = shown[pos++ % SHOWN_SIZE];
+        write(chunk, n);
+    }
+}
+
+/* a new console starts blank: give it what obp showed so far */
 void kprintf_attach_console(void (*write)(const char *buf, size_t len), int mute_prom)
 {
     uint64_t flags = irq_save();
 
+    if (write && !second_console)
+        replay(write, SHOWN_SIZE - 512);
     second_console = write;
     prom_muted = mute_prom;
     irq_restore(flags);
@@ -61,13 +91,55 @@ static void klog_put(const char *s, size_t len)
 
 void klog_init(void)
 {
-    char args[128] = { 0 };
     uint32_t chosen = prom_finddevice("/chosen");
 
-    prom_getprop(chosen, "bootargs", args, sizeof args - 1);
-    for (const char *p = args; *p; p++)
+    memset(bootargs, 0, sizeof bootargs);
+    prom_getprop(chosen, "bootargs", bootargs, sizeof bootargs - 1);
+    for (const char *p = bootargs; *p; p++)
         if (strncmp(p, "debug", 5) == 0)
             verbose = 1;
+}
+
+/* key=value in the boot args: 1 and the value in buf if it's there */
+int kbootarg(const char *key, char *buf, size_t len)
+{
+    size_t k = strlen(key);
+
+    for (const char *p = bootargs; *p; p++) {
+        size_t n = 0;
+
+        if ((p != bootargs && p[-1] != ' ') || strncmp(p, key, k) != 0 || p[k] != '=')
+            continue;
+        for (p += k + 1; *p && *p != ' ' && n + 1 < len; p++)
+            buf[n++] = *p;
+        buf[n] = '\0';
+        return 1;
+    }
+    return 0;
+}
+
+void kprintf_mute_prom(int mute)
+{
+    uint64_t flags = irq_save();
+
+    prom_muted = mute;
+    irq_restore(flags);
+}
+
+/* faults: also through obp, in case the screen console is what broke */
+void kprintf_loud(int on)
+{
+    loud = on;
+}
+
+const char *kbootargs(void)
+{
+    return bootargs;
+}
+
+int kverbose(void)
+{
+    return verbose;
 }
 
 static void emit(int to_console, const char *fmt, va_list args)
@@ -133,7 +205,13 @@ void panic(const char *fmt, ...)
     va_list args;
 
     irq_disable();
-    panicking = 1;
+    if (panicking++)
+        prom_exit_now();
+    /* the screen console won't flush again: show obp what led here */
+    if (prom_muted) {
+        prom_write("\n-- last output --\n", 19);
+        replay(prom_write, 2048);
+    }
     kprintf("panic: ");
     va_start(args, fmt);
     kvprintf(fmt, args);

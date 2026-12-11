@@ -1,6 +1,7 @@
 #include "trap.h"
 
 #include "cpu.h"
+#include "fbcon.h"
 #include "irq.h"
 #include "kprintf.h"
 #include "obp.h"
@@ -42,8 +43,12 @@ static void dump(const struct fault_info_t *f, const struct task_t *task)
     uint64_t sfar = ASI_READ(MMU_SFAR, ASI_DMMU);
     uint64_t tag = ASI_READ(MMU_TAG_ACCESS, ASI_DMMU);
 
-    kprintf("fault: trap %03lx (%s) in task %s (%u)\n", f->tt,
-            trap_name((unsigned)f->tt), task->name, task->id);
+    if (task)
+        kprintf("fault: trap %03lx (%s) in task %s (%u)\n", f->tt,
+                trap_name((unsigned)f->tt), task->name, task->id);
+    else
+        kprintf("fault: trap %03lx (%s) during boot\n", f->tt,
+                trap_name((unsigned)f->tt));
     if (f->tl > 1)
         kprintf("  at TL %lu, under trap %03lx (%s) at %016lx\n", f->tl,
                 f->tt1, trap_name((unsigned)f->tt1), f->tpc1);
@@ -62,13 +67,14 @@ void task_fault(struct fault_info_t *f)
     struct task_t *task = task_current();
     uint64_t pstate = f->tstate1 >> TSTATE_PSTATE_SHIFT;
 
-    if (depth++) {
-        kprintf("fault: trap %03lx at %016lx while handling a fault\n",
-                f->tt, f->tpc);
-        prom_exit();
-    }
+    if (depth++)
+        panic("fault: trap %03lx (%s) at %016lx while handling a fault",
+              f->tt, trap_name((unsigned)f->tt), f->tpc);
+    kprintf_loud(1);
     dump(f, task);
 
+    if (!task)
+        panic("fault before the scheduler");
     if (!(pstate & PSTATE_IE) || irq_in_handler())
         panic("fault with interrupts off");
     if (!task->stack)
@@ -82,7 +88,12 @@ void task_fault(struct fault_info_t *f)
         ASI_WRITE(0, ASI_INTR_RECEIVE, 0);
     }
 
+    if (fbcon_owns(task)) {
+        kprintf_attach_console(nullptr, 0);
+        kprintf("fault: fbcon died, back to obp output\n");
+    }
     kprintf("fault: killed %s\n", task->name);
+    kprintf_loud(0);
     depth = 0;
     task_kill_current();
 }

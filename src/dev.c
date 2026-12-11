@@ -1,6 +1,7 @@
 #include "dev.h"
 
 #include "errno.h"
+#include "fb.h"
 #include "kprintf.h"
 #include "lib.h"
 #include "obp.h"
@@ -320,7 +321,7 @@ int dev_ino(uint32_t node, unsigned *ino)
     return dev_ino_index(node, 0, ino);
 }
 
-static void print_tree(uint32_t node, unsigned depth)
+static void print_tree(uint32_t node, unsigned depth, uint32_t out, uint32_t in)
 {
     for (; node && node != UINT32_MAX; node = prom_peer(node)) {
         char name[DEV_NAME_MAX];
@@ -337,12 +338,24 @@ static void print_tree(uint32_t node, unsigned depth)
             at += (size_t)fmt_snprintf(line + at, sizeof line - at, "  @%lx+%lx", phys, size);
         for (unsigned i = 0; at < sizeof line && dev_ino_index(node, i, &ino) == E_OK; i++)
             at += (size_t)fmt_snprintf(line + at, sizeof line - at, i ? ",%x" : "  INO %x", ino);
+        uint32_t vendor = dev_prop_u32(node, "vendor-id", UINT32_MAX);
+
+        if (vendor != UINT32_MAX && at < sizeof line)
+            at += (size_t)fmt_snprintf(line + at, sizeof line - at, "  %04x:%04x", vendor,
+                                       dev_prop_u32(node, "device-id", 0));
+        for (struct fb_t *fb = fb_next(nullptr); fb; fb = fb->next)
+            if (fb->node == node && at < sizeof line)
+                at += (size_t)fmt_snprintf(line + at, sizeof line - at, "  [%s]", fb->name);
+        if (node == out && at < sizeof line)
+            at += (size_t)fmt_snprintf(line + at, sizeof line - at, "  [obp out]");
+        if (node == in && at < sizeof line)
+            at += (size_t)fmt_snprintf(line + at, sizeof line - at, "  [obp in]");
         kprintf("%s\n", line);
-        print_tree(prom_child(node), depth + 1);
+        print_tree(prom_child(node), depth + 1, out, in);
     }
 }
 
 void dev_print_tree(void)
 {
-    print_tree(root_node(), 0);
+    print_tree(root_node(), 0, prom_stdout_package(), prom_stdin_package());
 }

@@ -1,0 +1,15 @@
+# cmake -DSRC=<file> -DDST=<dir> -P tftp-copy.cmake: copy if the folder is there
+if(NOT DST)
+    return()
+endif()
+if(NOT IS_DIRECTORY "${DST}")
+    message(STATUS "tftp: ${DST} not there, kernel.net not copied")
+    return()
+endif()
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRC}" "${DST}/kernel.net"
+                RESULT_VARIABLE err)
+if(err)
+    message(WARNING "tftp: copy to ${DST} failed")
+else()
+    message(STATUS "tftp: kernel.net -> ${DST}")
+endif()

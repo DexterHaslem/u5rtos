@@ -6,6 +6,7 @@
 #include "errno.h"
 #include "input.h"
 #include "kprintf.h"
+#include "obp.h"
 #include "su.h"
 #include "task.h"
 
@@ -24,6 +25,8 @@
 #define KBD_LED_CAPS 0x08
 
 /* key numbers that are not characters. */
+#define KEY_STOP      0x01      /* l1 */
+#define KEY_A         0x4d
 #define KEY_ALT       0x13
 #define KEY_UP        0x14
 #define KEY_LEFT      0x18
@@ -245,6 +248,11 @@ static void key(struct sunkbd_t *kbd, unsigned key, int down)
     }
     if (!down)
         return;
+    if (key == KEY_A && (kbd->down[KEY_STOP / 8] & 1u << (KEY_STOP & 7))) {
+        kprintf_loud(1);
+        kprintf("kbd: stop-a, back to obp\n");
+        prom_exit();
+    }
     switch (key) {
     case KEY_UP:    type_chars("\033[A"); return;
     case KEY_DOWN:  type_chars("\033[B"); return;

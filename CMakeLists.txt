@@ -44,9 +44,44 @@ set_property(TARGET kernel APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/link.ld)
 
 # stripped copy for tftp: boot net:<server>,kernel.net,<client>
+# copied to U5_TFTP_DIR after each build if that folder exists; empty turns it off
+if(CMAKE_HOST_WIN32)
+    set(U5_TFTP_DEFAULT "P:/tftp")
+endif()
+set(U5_TFTP_DIR "${U5_TFTP_DEFAULT}" CACHE PATH "TFTP folder kernel.net is copied to after a build")
 add_custom_command(TARGET kernel POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -S $<TARGET_FILE:kernel> ${CMAKE_CURRENT_BINARY_DIR}/kernel.net
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_BINARY_DIR}/kernel.net -DDST=${U5_TFTP_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/tftp-copy.cmake
     VERBATIM)
+
+# disk boot block, loaded by obp from sectors 1-15 (see tools/mkdisk.py)
+add_executable(bootblk boot/bootblk.c)
+set_target_properties(bootblk PROPERTIES SUFFIX .elf)
+target_compile_options(bootblk PRIVATE
+    ${C_STD} -m64 -mcpu=ultrasparc -mcmodel=medlow -mno-fpu
+    -ffreestanding -fno-pic -fno-pie -fno-stack-protector
+    -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables
+    -Os -Wall -Wextra -Wno-unused-parameter)
+target_link_options(bootblk PRIVATE
+    -nostdlib -static -no-pie -Wl,--build-id=none -Wl,--no-warn-rwx-segments
+    -T ${CMAKE_CURRENT_SOURCE_DIR}/boot/bootblk.ld)
+set_property(TARGET bootblk APPEND PROPERTY LINK_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/boot/bootblk.ld)
+
+# raw image for dd to a disk or sd card: boot disk ide=poll
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    set(DISK_IMG ${CMAKE_CURRENT_BINARY_DIR}/disk.img)
+    add_custom_command(OUTPUT ${DISK_IMG}
+        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tools/mkdisk.py
+                -b $<TARGET_FILE:bootblk> -o ${DISK_IMG} $<TARGET_FILE:kernel>
+        DEPENDS kernel bootblk ${CMAKE_CURRENT_SOURCE_DIR}/tools/mkdisk.py
+        VERBATIM)
+    add_custom_target(disk ALL DEPENDS ${DISK_IMG})
+else()
+    message(STATUS "no python 3: disk.img won't be built")
+endif()
 
 find_program(QEMU qemu-system-sparc64
     HINTS "C:/Program Files/qemu" /opt/homebrew/bin /usr/local/bin)
@@ -78,3 +113,10 @@ add_custom_target(debug
             -serial telnet:127.0.0.1:4444,server=on,wait=off
             -kernel $<TARGET_FILE:kernel> ${QEMU_DISK_ARGS} -s -S
     DEPENDS kernel USES_TERMINAL VERBATIM)
+
+if(Python3_FOUND)
+    add_custom_target(run-disk
+        COMMAND "${QEMU}" -M sun4u -m 256 -nographic -no-reboot
+                -drive file=${DISK_IMG},format=raw,if=ide,index=0 -boot c
+        DEPENDS disk USES_TERMINAL VERBATIM)
+endif()
