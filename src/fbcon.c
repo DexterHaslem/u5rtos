@@ -236,11 +236,26 @@ static void flush(void)
     if (cursor_drawn_y >= 0 && (unsigned)cursor_drawn_y < rows)
         row_dirty[cursor_drawn_y] = 1;
     row_dirty[cur_y] = 1;
-    for (unsigned r = 0; r < rows; r++)
-        if (row_dirty[r])
+
+    /* only redraw run of affected rows */
+    int whole = surface.dirty_x1 != 0;
+    int start = -1;
+
+    for (unsigned r = 0; r <= rows; r++) {
+        if (r < rows && row_dirty[r]) {
             render_row(r);
+            if (start < 0)
+                start = (int)r;
+        } else if (start >= 0) {
+            if (!whole)
+                fb_surface_flush_lines(&surface, (unsigned)start * FONT_H, r * FONT_H);
+            start = -1;
+        }
+    }
     cursor_drawn_y = (int)cur_y;
-    fb_surface_flush(&surface);
+    if (whole)
+        fb_surface_flush(&surface);
+    surface.dirty_x1 = 0;
     flushes++;
 }
 
@@ -422,7 +437,7 @@ void fbcon_release(void)
     if (!fb)
         return;
     if (ready) {
-        fb_surface_damage(&surface, 0, 0, surface.width, surface.height);
+        fb_surface_dirty(&surface, 0, 0, surface.width, surface.height);
         flush();
     }
     mutex_unlock(&lock);

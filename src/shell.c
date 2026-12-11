@@ -264,6 +264,11 @@ static void cmd_ideinfo(int argc, char **argv)
     ide_print();
 }
 
+static void cmd_ideregs(int argc, char **argv)
+{
+    ide_regs();
+}
+
 static void hexdump(const uint8_t *p, unsigned n, uint64_t offset)
 {
     for (unsigned i = 0; i < n; i += 16) {
@@ -492,19 +497,20 @@ static void cmd_fbmode(int argc, char **argv)
                 fb->height, fb->bpp, fb->stride);
 }
 
-static void fb_put(struct fb_t *fb, uint32_t x, uint32_t y, uint32_t c)
+static void row_put(uint8_t *line, uint32_t bpp, uint32_t x, uint32_t c)
 {
-    uint8_t *line = (uint8_t *)fb->pixels + (size_t)y * fb->stride;
-
-    if (fb->bpp == 32)
+    if (bpp == 32)
         ((uint32_t *)line)[x] = c;
-    else if (fb->bpp == 16)
+    else if (bpp == 16)
         ((uint16_t *)line)[x] = (uint16_t)c;
     else
         line[x] = (uint8_t)c;
 }
 
-/* "fbtest": colour bars and ramps straight to the card */
+/*
+ * "fbtest": colour bars and ramps. only 6 distinct lines (edge, bars, 4
+ * ramps): draw each once in ram, then copy them out line by line.
+ */
 static void cmd_fbtest(int argc, char **argv)
 {
     static const uint8_t bars[8][3] = {
@@ -520,32 +526,47 @@ static void cmd_fbtest(int argc, char **argv)
     }
     if (secs > 9)
         secs = 3;
+
+    size_t stride = fb->stride;
+    uint64_t pages = pages_for(stride * 6);
+    uint64_t phys = pmm_alloc_pages(pages);
+
+    if (!phys) {
+        kprintf("fbtest: no memory\n");
+        return;
+    }
+    uint8_t *buf = phys_to_virt(phys);
+    uint32_t white = fb_color(fb, 255, 255, 255), w = fb->width;
+
+    memset(buf, 0, stride * 6);
+    for (uint32_t x = 0; x < w; x++) {
+        int edge = x < 2 || x >= w - 2;
+        const uint8_t *b = bars[x * 8 / w];
+        uint8_t v = (uint8_t)(x * 255 / (w - 1));
+
+        row_put(buf, fb->bpp, x, white);
+        row_put(buf + stride, fb->bpp, x, edge ? white : fb_color(fb, b[0], b[1], b[2]));
+        for (unsigned band = 0; band < 4; band++)
+            row_put(buf + stride * (2 + band), fb->bpp, x, edge ? white :
+                    fb_color(fb, band == 0 || band == 3 ? v : 0,
+                             band == 1 || band == 3 ? v : 0,
+                             band == 2 || band == 3 ? v : 0));
+    }
+
     fbcon_hold();
     uint64_t t0 = timer_uptime_ms();
+    uint32_t h = fb->height, half = h / 2;
 
-    for (uint32_t y = 0; y < fb->height; y++) {
-        for (uint32_t x = 0; x < fb->width; x++) {
-            uint32_t c;
+    for (uint32_t y = 0; y < h; y++) {
+        unsigned which = y < 2 || y >= h - 2 ? 0 :
+                         y < half ? 1 : 2 + (y - half) * 4 / (h - half);
 
-            if (x < 2 || y < 2 || x >= fb->width - 2 || y >= fb->height - 2) {
-                c = fb_color(fb, 255, 255, 255);
-            } else if (y < fb->height / 2) {
-                const uint8_t *b = bars[x * 8 / fb->width];
-
-                c = fb_color(fb, b[0], b[1], b[2]);
-            } else {
-                unsigned band = (y - fb->height / 2) * 4 / (fb->height - fb->height / 2);
-                uint8_t v = (uint8_t)(x * 255 / (fb->width - 1));
-
-                c = fb_color(fb, band == 0 || band == 3 ? v : 0,
-                             band == 1 || band == 3 ? v : 0,
-                             band == 2 || band == 3 ? v : 0);
-            }
-            fb_put(fb, x, y, c);
-        }
+        fb_copy_to_card((uint8_t *)fb->pixels + (size_t)y * stride,
+                        buf + stride * which, stride);
     }
     uint64_t t1 = timer_uptime_ms();
 
+    pmm_free_pages(phys, pages);
     task_sleep_ms(secs * 1000);
     fbcon_release();
     kprintf("fbtest: %ux%u drawn in %lu ms\n", fb->width, fb->height, t1 - t0);
@@ -553,6 +574,7 @@ static void cmd_fbtest(int argc, char **argv)
 
 static void cmd_exit(int argc, char **argv)
 {
+    kprintf_loud(1);
     kprintf("back to OBP\n");
     prom_exit();
 }
@@ -573,6 +595,7 @@ static const struct command_t commands[] = {
     { "dmatest", "read hda sector 0 and check tools/mkdmatest.py's pattern", cmd_dmatest },
     { "lsblk",  "disks found (hda..hdd)",            cmd_lsblk },
     { "ideinfo", "IDE channels and their counters",  cmd_ideinfo },
+    { "ideregs", "CMD646 timing registers and drive DMA modes", cmd_ideregs },
     { "blkread", "hex dump of disk sectors: blkread hda [lba] [count]", cmd_blkread },
     { "blkfill", "overwrite one sector: blkfill hda <lba> <hex byte>", cmd_blkfill },
     { "blktest", "write, verify, restore: blktest hda [lba] [count]", cmd_blktest },

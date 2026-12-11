@@ -65,7 +65,7 @@ struct fb_surface_t {
 int fb_surface_init(struct fb_surface_t *s, struct fb_t *fb);
 void fb_surface_free(struct fb_surface_t *s);
 
-void fb_surface_damage(struct fb_surface_t *s, uint32_t x, uint32_t y,
+void fb_surface_dirty(struct fb_surface_t *s, uint32_t x, uint32_t y,
                        uint32_t w, uint32_t h);
 void fb_surface_fill(struct fb_surface_t *s, uint32_t x, uint32_t y,
                      uint32_t w, uint32_t h, uint32_t color);
@@ -74,5 +74,8 @@ void fb_surface_glyph8(struct fb_surface_t *s, uint32_t x, uint32_t y,
 void fb_surface_move_lines(struct fb_surface_t *s, uint32_t dst_y, uint32_t src_y,
                            uint32_t h);
 void fb_surface_flush(struct fb_surface_t *s);
+void fb_surface_flush_lines(struct fb_surface_t *s, uint32_t y0, uint32_t y1);
+
+void fb_copy_to_card(void *dst, const void *src, size_t n);
 
 #endif

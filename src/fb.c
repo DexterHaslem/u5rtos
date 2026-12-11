@@ -10,6 +10,14 @@
 #include "pmm.h"
 
 static void fb_readback(struct fb_t *fb);
+static void copy_fwd(uint8_t *dst, const uint8_t *src, size_t n);
+
+void fb_blkcopy(void *dst, const void *src, size_t len);
+
+#define BLK 64
+#define BLK_CHUNK 4096          /* interrupts are off for one chunk */
+
+static int no_blk;
 
 static struct fb_t *fbs;
 static unsigned fb_count;
@@ -29,6 +37,7 @@ void fb_register(struct fb_t *fb)
 
     if (fb->bpp == 8 && kbootarg("fbcon", arg, sizeof arg) && strcmp(arg, "mono") == 0)
         fb->mono = 1;
+    no_blk = kbootarg("fbblk", arg, sizeof arg) && strcmp(arg, "off") == 0;
     fb_init_palette(fb);
     kprintf("%s: %s %ux%u, %u bpp, stride %u, %lu KiB at %lx, mapped %p\n", fb->name,
             fb->driver, fb->width, fb->height, fb->bpp, fb->stride,
@@ -226,8 +235,66 @@ static void copy_fwd(uint8_t *dst, const uint8_t *src, size_t n)
         *dst++ = *src++;
 }
 
+/* ram to the card: 64-byte block stores where src and dst line up */
+void fb_copy_to_card(void *dst, const void *src, size_t n)
+{
+    uint8_t *d = dst;
+    const uint8_t *s = src;
+
+    if (no_blk || n < 2 * BLK || (((uintptr_t)d ^ (uintptr_t)s) & (BLK - 1))) {
+        copy_fwd(d, s, n);
+        return;
+    }
+    size_t head = (BLK - ((uintptr_t)d & (BLK - 1))) & (BLK - 1);
+
+    copy_fwd(d, s, head);
+    d += head, s += head, n -= head;
+    while (n >= BLK) {
+        size_t c = n & ~(size_t)(BLK - 1);
+
+        if (c > BLK_CHUNK)
+            c = BLK_CHUNK;
+        fb_blkcopy(d, s, c);
+        d += c, s += c, n -= c;
+    }
+    copy_fwd(d, s, n);
+}
+
+/* glyph bits to pixel masks, leftmost pixel in the high bytes */
+static uint64_t expand8[256], expand16[16], expand32[4];
+
+static void build_expand(void)
+{
+    for (unsigned i = 0; i < 256; i++) {
+        uint64_t v = 0;
+
+        for (int b = 7; b >= 0; b--)
+            v = v << 8 | (i >> b & 1 ? 0xff : 0);
+        expand8[i] = v;
+    }
+    for (unsigned i = 0; i < 16; i++) {
+        uint64_t v = 0;
+
+        for (int b = 3; b >= 0; b--)
+            v = v << 16 | (i >> b & 1 ? 0xffff : 0);
+        expand16[i] = v;
+    }
+    for (unsigned i = 0; i < 4; i++)
+        expand32[i] = (i & 2 ? 0xffffffff00000000UL : 0) | (i & 1 ? 0xffffffffUL : 0);
+}
+
+static uint64_t replicate(uint32_t c, uint32_t bpp)
+{
+    if (bpp == 8)
+        return (c & 0xff) * 0x0101010101010101UL;
+    if (bpp == 16)
+        return (c & 0xffff) * 0x0001000100010001UL;
+    return (uint64_t)c * 0x0000000100000001UL;
+}
+
 int fb_surface_init(struct fb_surface_t *s, struct fb_t *fb)
 {
+    build_expand();
     s->fb = fb;
     s->width = fb->width;
     s->height = fb->height;
@@ -243,7 +310,7 @@ int fb_surface_init(struct fb_surface_t *s, struct fb_t *fb)
     }
     s->pixels = phys_to_virt(phys);
     memset(s->pixels, 0, s->bytes);
-    fb_surface_damage(s, 0, 0, s->width, s->height);
+    fb_surface_dirty(s, 0, 0, s->width, s->height);
     return E_OK;
 }
 
@@ -254,7 +321,7 @@ void fb_surface_free(struct fb_surface_t *s)
     s->pixels = nullptr;
 }
 
-void fb_surface_damage(struct fb_surface_t *s, uint32_t x, uint32_t y,
+void fb_surface_dirty(struct fb_surface_t *s, uint32_t x, uint32_t y,
                        uint32_t w, uint32_t h)
 {
     uint32_t x1 = x + w > s->width ? s->width : x + w;
@@ -303,10 +370,14 @@ void fb_surface_fill(struct fb_surface_t *s, uint32_t x, uint32_t y,
     for (uint32_t row = y; row < y + h; row++) {
         uint8_t *p = s->pixels + (size_t)row * s->stride + (size_t)x * bytes;
 
+        if (s->bpp == 8) {
+            memset(p, (int)(color & 0xff), w);
+            continue;
+        }
         for (uint32_t i = 0; i < w; i++, p += bytes)
             put_pixel(p, s->bpp, color);
     }
-    fb_surface_damage(s, x, y, w, h);
+    fb_surface_dirty(s, x, y, w, h);
 }
 
 void fb_surface_glyph8(struct fb_surface_t *s, uint32_t x, uint32_t y,
@@ -314,6 +385,35 @@ void fb_surface_glyph8(struct fb_surface_t *s, uint32_t x, uint32_t y,
 {
     if (x + 8 > s->width || y + h > s->height)
         return;
+    uint8_t *at = s->pixels + (size_t)y * s->stride + (size_t)x * (s->bpp / 8);
+
+    if (!((uintptr_t)at & 7) && !(s->stride & 7)) {
+        uint64_t f = replicate(fg, s->bpp), b = replicate(bg, s->bpp);
+
+        for (uint32_t r = 0; r < h; r++, at += s->stride) {
+            uint64_t *p = (uint64_t *)at;
+            unsigned bits = rows ? rows[r] : 0;
+
+            if (s->bpp == 8) {
+                uint64_t m = expand8[bits];
+
+                p[0] = (f & m) | (b & ~m);
+            } else if (s->bpp == 16) {
+                uint64_t m0 = expand16[bits >> 4], m1 = expand16[bits & 15];
+
+                p[0] = (f & m0) | (b & ~m0);
+                p[1] = (f & m1) | (b & ~m1);
+            } else {
+                for (int i = 0; i < 4; i++) {
+                    uint64_t m = expand32[bits >> (6 - 2 * i) & 3];
+
+                    p[i] = (f & m) | (b & ~m);
+                }
+            }
+        }
+        fb_surface_dirty(s, x, y, 8, h);
+        return;
+    }
     for (uint32_t r = 0; r < h; r++) {
         uint8_t *line = s->pixels + (size_t)(y + r) * s->stride;
         unsigned bits = rows ? rows[r] : 0;
@@ -335,7 +435,7 @@ void fb_surface_glyph8(struct fb_surface_t *s, uint32_t x, uint32_t y,
                 p[i] = (uint8_t)(bits & (0x80 >> i) ? fg : bg);
         }
     }
-    fb_surface_damage(s, x, y, 8, h);
+    fb_surface_dirty(s, x, y, 8, h);
 }
 
 void fb_surface_move_lines(struct fb_surface_t *s, uint32_t dst_y, uint32_t src_y,
@@ -353,7 +453,7 @@ void fb_surface_move_lines(struct fb_surface_t *s, uint32_t dst_y, uint32_t src_
             copy_fwd(s->pixels + (size_t)(dst_y + i) * s->stride,
                      s->pixels + (size_t)(src_y + i) * s->stride, s->stride);
     }
-    fb_surface_damage(s, 0, dst_y, s->width, h);
+    fb_surface_dirty(s, 0, dst_y, s->width, h);
 }
 
 void fb_surface_flush(struct fb_surface_t *s)
@@ -369,14 +469,25 @@ void fb_surface_flush(struct fb_surface_t *s)
     if (s->dirty_x0 == 0 && s->dirty_x1 == s->width) {
         size_t start = (size_t)s->dirty_y0 * s->stride;
 
-        copy_fwd((uint8_t *)fb->pixels + start, s->pixels + start,
-                 (size_t)(s->dirty_y1 - s->dirty_y0) * s->stride);
+        fb_copy_to_card((uint8_t *)fb->pixels + start, s->pixels + start,
+                        (size_t)(s->dirty_y1 - s->dirty_y0) * s->stride);
     } else {
         for (uint32_t y = s->dirty_y0; y < s->dirty_y1; y++) {
             size_t at = (size_t)y * s->stride + off;
 
-            copy_fwd((uint8_t *)fb->pixels + at, s->pixels + at, len);
+            fb_copy_to_card((uint8_t *)fb->pixels + at, s->pixels + at, len);
         }
     }
     s->dirty_x1 = 0;
+}
+
+void fb_surface_flush_lines(struct fb_surface_t *s, uint32_t y0, uint32_t y1)
+{
+    size_t start = (size_t)y0 * s->stride;
+
+    if (y1 > s->height)
+        y1 = s->height;
+    if (y0 < y1)
+        fb_copy_to_card((uint8_t *)s->fb->pixels + start, s->pixels + start,
+                        (size_t)(y1 - y0) * s->stride);
 }
