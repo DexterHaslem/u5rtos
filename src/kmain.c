@@ -9,6 +9,7 @@
 #include "kprintf.h"
 #include "mmu.h"
 #include "obp.h"
+#include "payload.h"
 #include "pci.h"
 #include "pmm.h"
 #include "queue.h"
@@ -79,7 +80,7 @@ static void spinner(void *arg)
 
 static void boot_banner(void)
 {
-    extern char _kernel_start[], _kernel_end[];
+    extern char _kernel_start[], _kernel_end[], _image_end[];
     char model[80] = { 0 }, ver[64] = { 0 }, out[96], in[96];
 
     if (prom_getprop(prom_finddevice("/"), "banner-name", model, sizeof model - 1) <= 0)
@@ -88,8 +89,9 @@ static void boot_banner(void)
     dev_path(prom_stdout_package(), out, sizeof out);
     dev_path(prom_stdin_package(), in, sizeof in);
     kprintf("\nu5: %s, %s\n", model, ver);
-    kprintf("u5: image %p-%p, args \"%s\"%s\n", (void *)_kernel_start,
-            (void *)_kernel_end, kbootargs(), kverbose() ? ", verbose" : "");
+    kprintf("u5: image %p-%p (payload to %p), args \"%s\"%s\n",
+            (void *)_kernel_start, (void *)_kernel_end, (void *)_image_end,
+            kbootargs(), kverbose() ? ", verbose" : "");
     kprintf("u5: out %s\nu5: in  %s\n", out, in);
 }
 
@@ -105,6 +107,8 @@ void kmain(void)
     trap_init();
     stage("pmm");
     pmm_init();
+    stage("payload");
+    payload_init();
     stage("sched");
     sched_init();
     stage("timer");

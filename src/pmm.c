@@ -6,7 +6,7 @@
 #include "mmu.h"
 #include "obp.h"
 
-extern char _kernel_start[], _kernel_end[];
+extern char _kernel_start[], _image_end[];  /* the payload too */
 
 static uint8_t *bitmap;
 static size_t page_count;
@@ -31,7 +31,7 @@ static void mark(size_t first, size_t count, int used)
 /* qemu's firmware leaves our own pages in "available" */
 static int overlaps_kernel(uint64_t base, uint64_t len)
 {
-    for (uint64_t va = (uint64_t)_kernel_start; va < (uint64_t)_kernel_end;
+    for (uint64_t va = (uint64_t)_kernel_start; va < (uint64_t)_image_end;
          va += PAGE_SIZE) {
         uint64_t pa = prom_translate(va);
 
@@ -43,7 +43,7 @@ static int overlaps_kernel(uint64_t base, uint64_t len)
 
 static void reserve_kernel(void)
 {
-    for (uint64_t va = (uint64_t)_kernel_start; va < (uint64_t)_kernel_end;
+    for (uint64_t va = (uint64_t)_kernel_start; va < (uint64_t)_image_end;
          va += PAGE_SIZE) {
         uint64_t pa = prom_translate(va);
 

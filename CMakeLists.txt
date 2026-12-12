@@ -43,6 +43,25 @@ target_link_libraries(kernel PRIVATE gcc)
 set_property(TARGET kernel APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/link.ld)
 
+# install payload: a ustar archive of userland/data/* (later also the program
+# elfs), linked into the image by src/payload.S. see docs/usermode-plan.md
+find_package(Python3 COMPONENTS Interpreter)
+file(GLOB U5_PAYLOAD_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/userland/data/*)
+if(Python3_FOUND)
+    set(PAYLOAD_TAR ${CMAKE_CURRENT_BINARY_DIR}/payload.tar)
+    add_custom_command(OUTPUT ${PAYLOAD_TAR}
+        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tools/mkpayload.py
+                -o ${PAYLOAD_TAR} ${U5_PAYLOAD_FILES}
+        DEPENDS ${U5_PAYLOAD_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/tools/mkpayload.py
+        VERBATIM)
+    set_source_files_properties(src/payload.S PROPERTIES
+        COMPILE_DEFINITIONS U5_PAYLOAD
+        COMPILE_OPTIONS "-Wa,-I${CMAKE_CURRENT_BINARY_DIR}"
+        OBJECT_DEPENDS ${PAYLOAD_TAR})
+else()
+    message(STATUS "no python 3: kernel built without an install payload")
+endif()
+
 # stripped copy for tftp: boot net:<server>,kernel.net,<client>
 # copied to U5_TFTP_DIR after each build if that folder exists; empty turns it off
 if(CMAKE_HOST_WIN32)
@@ -74,7 +93,6 @@ set_property(TARGET bootblk APPEND PROPERTY LINK_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/boot/bootblk.ld)
 
 # raw image for dd to a disk or sd card: boot disk ide=poll
-find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
     set(DISK_IMG ${CMAKE_CURRENT_BINARY_DIR}/disk.img)
     add_custom_command(OUTPUT ${DISK_IMG}

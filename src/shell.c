@@ -18,6 +18,7 @@
 #include "kprintf.h"
 #include "lib.h"
 #include "obp.h"
+#include "payload.h"
 #include "mmu.h"
 #include "pci.h"
 #include "pmm.h"
@@ -252,6 +253,71 @@ static struct blk_dev_t *arg_blk(const char *name)
     if (!dev)
         kprintf("%s: no such disk (see lsblk)\n", name);
     return dev;
+}
+
+/* standard crc-32 (zlib, python's zlib.crc32), for checking copied files */
+static uint32_t crc32_update(uint32_t crc, const uint8_t *p, size_t n)
+{
+    crc = ~crc;
+    while (n--) {
+        crc ^= *p++;
+        for (int k = 0; k < 8; k++)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1)));
+    }
+    return ~crc;
+}
+
+static uint32_t payload_crc(const struct payload_file_t *f)
+{
+    uint8_t buf[512];
+    uint32_t crc = 0;
+    uint64_t off = 0;
+    size_t n;
+
+    while ((n = payload_read(f, off, buf, sizeof buf)) > 0) {
+        crc = crc32_update(crc, buf, n);
+        off += n;
+    }
+    return crc;
+}
+
+static void cmd_payload(int argc, char **argv)
+{
+    const struct payload_file_t *f;
+    char buf[257];
+    uint64_t off = 0;
+    size_t n;
+
+    if (argc < 2 || strcmp(argv[1], "-c") == 0) {
+        int crc = argc > 1;
+
+        if (!payload_count()) {
+            kprintf("payload: empty\n");
+            return;
+        }
+        for (unsigned i = 0; (f = payload_file(i)); i++) {
+            static const char spaces[] = "            ";
+
+            kprintf("  %s%s %8lu", f->name, spaces + strlen(f->name), f->size);
+            if (crc)
+                kprintf("  crc %08x", payload_crc(f));
+            kprintf("\n");
+        }
+        return;
+    }
+    f = payload_find(argv[1]);
+    if (!f) {
+        kprintf("payload: no %s\n", argv[1]);
+        return;
+    }
+    while ((n = payload_read(f, off, buf, sizeof buf - 1)) > 0) {
+        for (size_t i = 0; i < n; i++)
+            if ((buf[i] < 0x20 && buf[i] != '\n' && buf[i] != '\t') || buf[i] == 0x7f)
+                buf[i] = '.';
+        buf[n] = '\0';
+        kprintf("%s", buf);
+        off += n;
+    }
 }
 
 static void cmd_lsblk(int argc, char **argv)
@@ -593,6 +659,7 @@ static const struct command_t commands[] = {
     { "faulttest", "null pointer, misaligned load and stack overflow tasks", cmd_faulttest },
     { "lspci",  "PCI functions, their BARs and INOs, and the IOMMU", cmd_lspci },
     { "dmatest", "read hda sector 0 and check tools/mkdmatest.py's pattern", cmd_dmatest },
+    { "payload", "install payload files (-c: with crc32), or print one: payload [-c | name]", cmd_payload },
     { "lsblk",  "disks found (hda..hdd)",            cmd_lsblk },
     { "ideinfo", "IDE channels and their counters",  cmd_ideinfo },
     { "ideregs", "CMD646 timing registers and drive DMA modes", cmd_ideregs },

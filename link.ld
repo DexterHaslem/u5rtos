@@ -41,5 +41,13 @@ SECTIONS
     }
     _kernel_end = .;
 
+    /* install payload (src/payload.S): still loaded by obp, but past
+       _kernel_end so mmu_init doesn't lock tlb entries for it */
+    .payload : {
+        KEEP(*(.payload))
+        . = ALIGN(8192);
+    }
+    _image_end = .;
+
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }
