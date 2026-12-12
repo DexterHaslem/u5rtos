@@ -4,6 +4,7 @@
 
 #include "blk.h"
 #include "console.h"
+#include "cpu.h"
 #include "dev.h"
 #include "dmatest.h"
 #include "errno.h"
@@ -26,6 +27,7 @@
 #include "sync.h"
 #include "task.h"
 #include "timer.h"
+#include "trap.h"
 #include "work.h"
 
 #define LINE_MAX 80
@@ -244,6 +246,218 @@ static int parse_u64(const char *s, uint64_t *out)
     }
     *out = v;
     return 0;
+}
+
+struct probe_opts_t {
+    unsigned width;
+    unsigned asi;
+    uint64_t count;
+};
+
+/* b h w x: width; le: little-endian; c: cached; a number: count (peek only) */
+static int probe_opts(int argc, char **argv, struct probe_opts_t *o, int want_count)
+{
+    int le = 0, cached = 0;
+
+    o->width = 4;
+    o->count = 1;
+    for (int i = 0; i < argc; i++) {
+        const char *a = argv[i];
+
+        if (!a[1] && (a[0] == 'b' || a[0] == 'h' || a[0] == 'w' || a[0] == 'x'))
+            o->width = a[0] == 'b' ? 1 : a[0] == 'h' ? 2 : a[0] == 'w' ? 4 : 8;
+        else if (strcmp(a, "le") == 0)
+            le = 1;
+        else if (strcmp(a, "c") == 0)
+            cached = 1;
+        else if (!want_count || parse_u64(a, &o->count) || !o->count || o->count > 4096)
+            return -1;
+    }
+    o->asi = cached ? (le ? ASI_PHYS_USE_EC_L : ASI_PHYS_USE_EC)
+                    : (le ? ASI_PHYS_BYPASS_EC_E_L : ASI_PHYS_BYPASS_EC_E);
+    return 0;
+}
+
+/* trap type 0 and no pci pio error: ok */
+static int probe_check(const char *what, uint64_t pa, int tt)
+{
+    uint64_t pio = pci_pio_errors();
+
+    if (tt == 0x032) {
+        uint64_t afsr = ASI_READ(0, ASI_AFSR);
+        uint64_t afar = ASI_READ(0, ASI_AFAR);
+
+        ASI_WRITE(0, ASI_AFSR, afsr);
+        kprintf("%s %lx: trap %03x (%s), afsr %lx afar %lx\n", what, pa, tt,
+                trap_name((unsigned)tt), afsr, afar);
+    } else if (tt)
+        kprintf("%s %lx: trap %03x (%s)\n", what, pa, tt, trap_name((unsigned)tt));
+    if (pio)
+        kprintf("%s %lx: pci pio afsr %lx\n", what, pa, pio);
+    return tt || pio;
+}
+
+static void print_width(unsigned width, uint64_t v)
+{
+    switch (width) {
+    case 1: kprintf(" %02lx", v); break;
+    case 2: kprintf(" %04lx", v); break;
+    case 4: kprintf(" %08lx", v); break;
+    default: kprintf(" %016lx", v); break;
+    }
+}
+
+static void cmd_peek(int argc, char **argv)
+{
+    struct probe_opts_t o;
+    uint64_t pa;
+
+    if (argc < 2 || parse_u64(argv[1], &pa) || probe_opts(argc - 2, argv + 2, &o, 1)) {
+        kprintf("usage: peek <paddr> [b|h|w|x] [count] [le] [c]\n");
+        return;
+    }
+    if (pa & (o.width - 1)) {
+        kprintf("peek: %lx is not %u-byte aligned\n", pa, o.width);
+        return;
+    }
+    unsigned per_line = 16 / o.width;
+
+    for (uint64_t i = 0; i < o.count; i++) {
+        uint64_t a = pa + i * o.width, v;
+        uint64_t flags = irq_save();
+        int tt = probe_read(a, o.width, o.asi, &v);
+
+        irq_restore(flags);
+        if (tt) {
+            kprintf(i ? "\n" : "");
+            probe_check("peek", a, tt);
+            return;
+        }
+        if (i % per_line == 0)
+            kprintf("%s%011lx:", i ? "\n" : "", a);
+        print_width(o.width, v);
+        uint64_t pio = pci_pio_errors();
+
+        if (pio) {
+            kprintf("\npeek %lx: pci pio afsr %lx\n", a, pio);
+            return;
+        }
+    }
+    kprintf("\n");
+}
+
+static void cmd_poke(int argc, char **argv)
+{
+    struct probe_opts_t o;
+    uint64_t pa, v;
+
+    if (argc < 3 || parse_u64(argv[1], &pa) || parse_u64(argv[2], &v) ||
+        probe_opts(argc - 3, argv + 3, &o, 0)) {
+        kprintf("usage: poke <paddr> <value> [b|h|w|x] [le] [c]\n");
+        return;
+    }
+    if (pa & (o.width - 1)) {
+        kprintf("poke: %lx is not %u-byte aligned\n", pa, o.width);
+        return;
+    }
+    if (o.width < 8 && v >> (o.width * 8)) {
+        kprintf("poke: %lx does not fit in %u bytes\n", v, o.width);
+        return;
+    }
+    uint64_t flags = irq_save();
+    int tt = probe_write(pa, o.width, o.asi, v);
+
+    irq_restore(flags);
+    if (!probe_check("poke", pa, tt)) {
+        kprintf("%011lx <-", pa);
+        print_width(o.width, v);
+        kprintf("\n");
+    }
+}
+
+static int parse_bdf(const char *s, struct pci_dev_t *d)
+{
+    unsigned v[3] = { 0, 0, 0 }, n = 0, digits = 0;
+
+    for (;; s++) {
+        unsigned c = (unsigned char)*s;
+        unsigned x = c >= '0' && c <= '9' ? c - '0' :
+                     c >= 'a' && c <= 'f' ? c - 'a' + 10 :
+                     c >= 'A' && c <= 'F' ? c - 'A' + 10 : 99;
+
+        if (x < 16) {
+            v[n] = v[n] * 16 + x;
+            digits++;
+        } else if (digits && ((n == 0 && c == ':') || (n == 1 && c == '.'))) {
+            n++;
+            digits = 0;
+        } else if (!c && digits && n == 2)
+            break;
+        else
+            return -1;
+    }
+    if (v[0] > 255 || v[1] > 31 || v[2] > 7)
+        return -1;
+    memset(d, 0, sizeof *d);
+    d->bus = (uint8_t)v[0];
+    d->dev = (uint8_t)v[1];
+    d->fn = (uint8_t)v[2];
+    return 0;
+}
+
+static uint32_t cfg_read(struct pci_dev_t *d, unsigned off, unsigned width)
+{
+    return width == 1 ? pci_cfg_read8(d, off) : width == 2 ? pci_cfg_read16(d, off)
+                                                           : pci_cfg_read32(d, off);
+}
+
+static void cmd_pcicfg(int argc, char **argv)
+{
+    struct pci_dev_t d;
+    uint64_t off, v = 0;
+    unsigned width = 4;
+    int write = 0;
+
+    for (int i = 3; i < argc; i++) {
+        const char *a = argv[i];
+
+        if (!a[1] && (a[0] == 'b' || a[0] == 'h' || a[0] == 'w'))
+            width = a[0] == 'b' ? 1 : a[0] == 'h' ? 2 : 4;
+        else if (!write && parse_u64(a, &v) == 0)
+            write = 1;
+        else
+            goto usage;
+    }
+    if (argc < 3 || parse_bdf(argv[1], &d) || parse_u64(argv[2], &off) || off > 0xff)
+        goto usage;
+    if (off & (width - 1)) {
+        kprintf("pcicfg: offset %lx is not %u-byte aligned\n", off, width);
+        return;
+    }
+    if (write && width < 4 && v >> (width * 8)) {
+        kprintf("pcicfg: %lx does not fit in %u bytes\n", v, width);
+        return;
+    }
+    if (write && v > 0xffffffff)
+        goto usage;
+    if (write) {
+        if (width == 1)
+            pci_cfg_write8(&d, (unsigned)off, (uint8_t)v);
+        else if (width == 2)
+            pci_cfg_write16(&d, (unsigned)off, (uint16_t)v);
+        else
+            pci_cfg_write32(&d, (unsigned)off, (uint32_t)v);
+    }
+    uint64_t pio = pci_pio_errors();
+    uint32_t r = cfg_read(&d, (unsigned)off, width);
+
+    pio |= pci_pio_errors();
+    kprintf("%02x:%02x.%u+%02lx:", d.bus, d.dev, d.fn, off);
+    print_width(width, r);
+    kprintf("%s\n", pio ? "  (master abort: no device?)" : "");
+    return;
+usage:
+    kprintf("usage: pcicfg <bus:dev.fn> <offset> [b|h|w] [value]   (hex bus/dev, e.g. 00:03.0)\n");
 }
 
 static struct blk_dev_t *arg_blk(const char *name)
@@ -661,6 +875,9 @@ static const struct command_t commands[] = {
     { "dmatest", "read hda sector 0 and check tools/mkdmatest.py's pattern", cmd_dmatest },
     { "payload", "install payload files (-c: with crc32), or print one: payload [-c | name]", cmd_payload },
     { "lsblk",  "disks found (hda..hdd)",            cmd_lsblk },
+    { "peek",   "read physical memory: peek <paddr> [b|h|w|x] [count] [le] [c]", cmd_peek },
+    { "poke",   "write physical memory: poke <paddr> <value> [b|h|w|x] [le] [c]", cmd_poke },
+    { "pcicfg", "PCI config space: pcicfg <bus:dev.fn> <offset> [b|h|w] [value]", cmd_pcicfg },
     { "ideinfo", "IDE channels and their counters",  cmd_ideinfo },
     { "ideregs", "CMD646 timing registers and drive DMA modes", cmd_ideregs },
     { "blkread", "hex dump of disk sectors: blkread hda [lba] [count]", cmd_blkread },

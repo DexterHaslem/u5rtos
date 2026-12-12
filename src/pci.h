@@ -52,6 +52,7 @@ struct pci_dev_t {
 void pci_init(void);
 
 uint64_t pci_sabre_regs(void);
+uint64_t pci_pio_errors(void);
 
 uint8_t pci_cfg_read8(struct pci_dev_t *d, unsigned off);
 uint16_t pci_cfg_read16(struct pci_dev_t *d, unsigned off);

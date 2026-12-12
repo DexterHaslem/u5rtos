@@ -46,4 +46,9 @@ void trap_dispatch(struct trap_frame_t *frame);
 
 [[noreturn]] void task_fault(struct fault_info_t *fault);
 
+const char *trap_name(unsigned tt);
+
+int probe_read(uint64_t pa, unsigned width, unsigned asi, uint64_t *out);
+int probe_write(uint64_t pa, unsigned width, unsigned asi, uint64_t value);
+
 #endif

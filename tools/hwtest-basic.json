@@ -9,5 +9,8 @@
   {"cmd": "lsirq"},
   {"cmd": "fbinfo"},
   "@payload",
-  {"cmd": "payload nosuch.txt", "expect": ["payload: no nosuch.txt"]}
+  {"cmd": "payload nosuch.txt", "expect": ["payload: no nosuch.txt"]},
+  {"cmd": "pcicfg 00:00.0 0", "expect": ["00:00.0\\+00: a00[01]108e"]},
+  {"cmd": "pcicfg 00:1f.0 0", "expect": ["00:1f.0\\+00: ffffffff"]},
+  {"cmd": "peek 0x1fe01000000 w le", "expect": ["1fe01000000: a00[01]108e"]}
 ]

@@ -14,7 +14,7 @@ void trap_takeover(void *table);
 #define TSTATE_PSTATE_SHIFT 8
 #define INTR_BUSY           0x20
 
-static const char *trap_name(unsigned tt)
+const char *trap_name(unsigned tt)
 {
     switch (tt) {
     case 0x008: return "instruction access exception";

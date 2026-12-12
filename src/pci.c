@@ -239,14 +239,25 @@ static int find_sabre(uint32_t node, void *ctx)
 }
 
 /* config read that is left unanswered leaves a master abort in pio afsr, write one to clear */
+uint64_t pci_pio_errors(void)
+{
+    uint64_t afsr;
+
+    if (!sabre_regs)
+        return 0;
+    afsr = phys_read64(sabre_regs + SABRE_PIOAFSR);
+    if (!(afsr >> 56))
+        return 0;
+    phys_write64(sabre_regs + SABRE_PIOAFSR, afsr);
+    return afsr;
+}
+
 static void clear_pio_errors(void)
 {
-    uint64_t afsr = phys_read64(sabre_regs + SABRE_PIOAFSR);
+    uint64_t afsr = pci_pio_errors();
 
-    if (afsr >> 56) {
-        kprintf("pci: PIO AFSR %lx after the scan, clearing\n", afsr);
-        phys_write64(sabre_regs + SABRE_PIOAFSR, afsr);
-    }
+    if (afsr)
+        kprintf("pci: PIO AFSR %lx after the scan, cleared\n", afsr);
 }
 
 void pci_init(void)

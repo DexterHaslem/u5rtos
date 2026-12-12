@@ -13,8 +13,11 @@
 #define PSTATE_IG   0x800
 
 #define ASI_PHYS_USE_EC      0x14
+#define ASI_PHYS_USE_EC_L    0x1c
 #define ASI_PHYS_BYPASS_EC_E 0x15 /* uncached physical, for device registers */
 #define ASI_PHYS_BYPASS_EC_E_L 0x1d /* the same, little-endian (pci config space) */
+#define ASI_AFSR             0x4c
+#define ASI_AFAR             0x4d
 #define ASI_INTR_RECEIVE     0x49
 #define ASI_IMMU             0x50
 #define ASI_ITLB_DATA_IN     0x54

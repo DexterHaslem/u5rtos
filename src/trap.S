@@ -227,8 +227,112 @@ trap_common:
         cmp     %g1, TT_INTERRUPT_LEVEL_15 - TT_INTERRUPT_LEVEL_1
         bleu,pt %xcc, trap_irq
          nop
-        ba,pt   %xcc, trap_fault
+        rdpr    %tpc, %g1
+        sethi   %hi(probe_start), %g2
+        or      %g2, %lo(probe_start), %g2
+        cmp     %g1, %g2
+        blu,pt  %xcc, trap_fault
          nop
+        sethi   %hi(probe_end), %g2
+        or      %g2, %lo(probe_end), %g2
+        cmp     %g1, %g2
+        bgeu,pt %xcc, trap_fault
+         nop
+        rdpr    %tt, %o5                        ! the probe's window: its result
+        sethi   %hi(probe_fault), %g1
+        or      %g1, %lo(probe_fault), %g1
+        wrpr    %g1, 0, %tpc
+        add     %g1, 4, %g1
+        wrpr    %g1, 0, %tnpc
+        retry
+
+! probe_read(pa, width, asi, *out) / probe_write(pa, width, asi, value):
+! 0, or the trap type if the access trapped (see trap_common)
+        .global probe_read, probe_write
+probe_read:
+        wr      %o2, 0, %asi
+        mov     1, %o2
+        clr     %o5
+        clr     %o4
+        cmp     %o1, 1
+        be,pn   %xcc, 1f
+         cmp    %o1, 2
+        be,pn   %xcc, 2f
+         cmp    %o1, 4
+        be,pn   %xcc, 4f
+         nop
+        ba,pt   %xcc, probe_ldx
+         nop
+1:      ba,pt   %xcc, probe_ldub
+         nop
+2:      ba,pt   %xcc, probe_lduh
+         nop
+4:      ba,pt   %xcc, probe_lduw
+         nop
+
+probe_write:
+        wr      %o2, 0, %asi
+        clr     %o2
+        clr     %o5
+        mov     %o3, %o4
+        cmp     %o1, 1
+        be,pn   %xcc, 1f
+         cmp    %o1, 2
+        be,pn   %xcc, 2f
+         cmp    %o1, 4
+        be,pn   %xcc, 4f
+         nop
+        ba,pt   %xcc, probe_stx
+         nop
+1:      ba,pt   %xcc, probe_stb
+         nop
+2:      ba,pt   %xcc, probe_sth
+         nop
+4:      ba,pt   %xcc, probe_stw
+         nop
+
+probe_start:
+probe_ldub:
+        ba,pt   %xcc, probe_done
+         lduba  [%o0] %asi, %o4
+probe_lduh:
+        ba,pt   %xcc, probe_done
+         lduha  [%o0] %asi, %o4
+probe_lduw:
+        ba,pt   %xcc, probe_done
+         lduwa  [%o0] %asi, %o4
+probe_ldx:
+        ba,pt   %xcc, probe_done
+         ldxa   [%o0] %asi, %o4
+probe_stb:
+        ba,pt   %xcc, probe_done
+         stba   %o4, [%o0] %asi
+probe_sth:
+        ba,pt   %xcc, probe_done
+         stha   %o4, [%o0] %asi
+probe_stw:
+        ba,pt   %xcc, probe_done
+         stwa   %o4, [%o0] %asi
+probe_stx:
+        ba,pt   %xcc, probe_done
+         stxa   %o4, [%o0] %asi
+probe_done:
+        membar  #Sync                           ! errors show up before probe_end
+        nop
+        nop
+        nop
+        nop
+probe_end:
+probe_out:
+        brz,pt  %o2, 1f                         ! o2: 1 for a read
+         wr     %g0, 0x80, %asi                 ! back to asi_primary
+        stx     %o4, [%o3]
+1:      retl
+         mov    %o5, %o0
+probe_fault:
+        membar  #Sync
+        ba,pt   %xcc, probe_out
+         clr    %o4
 
 trap_irq:
         save    %sp, -(FRAME_SIZE + TF_SIZE), %sp
