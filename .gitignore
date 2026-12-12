@@ -6,3 +6,4 @@ cmake-build-*/
 cmake-build-debug/
 
 toolchain/
+__pycache__/
