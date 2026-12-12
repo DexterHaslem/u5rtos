@@ -1,6 +1,6 @@
 # cmake -DSRC=<file> -DDST=<dir> -P tftp-copy.cmake: copy if the folder is there
 if(NOT DST)
-    message(STATUS "tftp: U5_TFTP_DIR is empty, kernel.net not copied")
+    message(STATUS "tftp: TFTP_DIR is empty, kernel.net not copied")
     return()
 endif()
 if(NOT IS_DIRECTORY "${DST}")

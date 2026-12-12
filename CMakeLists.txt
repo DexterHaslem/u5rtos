@@ -63,18 +63,20 @@ else()
 endif()
 
 # stripped copy for tftp: boot net:<server>,kernel.net,<client>
-# copied to U5_TFTP_DIR after each build if that folder exists; empty turns it off
+# copied to TFTP_DIR after each build if that folder exists; empty turns it off
 if(CMAKE_HOST_WIN32)
-    set(U5_TFTP_DEFAULT "P:/tftp")
+    set(TFTP_DIR_DEFAULT "P:/tftp")
+else()
+    set(TFTP_DIR_DEFAULT "/srv/samba/public/tftp")
 endif()
-set(U5_TFTP_DIR "${U5_TFTP_DEFAULT}" CACHE PATH "TFTP folder kernel.net is copied to after a build")
+set(TFTP_DIR "${TFTP_DIR_DEFAULT}" CACHE PATH "TFTP folder kernel.net is copied to after a build")
 add_custom_command(TARGET kernel POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -S $<TARGET_FILE:kernel> ${CMAKE_CURRENT_BINARY_DIR}/kernel.net
     VERBATIM)
 
 # every build, not only when the kernel relinks; copies only if it changed
 add_custom_target(tftp ALL
-    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_BINARY_DIR}/kernel.net -DDST=${U5_TFTP_DIR}
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_BINARY_DIR}/kernel.net -DDST=${TFTP_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/tftp-copy.cmake
     DEPENDS kernel VERBATIM)
 
