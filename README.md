@@ -37,5 +37,6 @@ WIP:
 - audio codec driver
 - ATAPI and ISO9660 cdrom crap
 - network stack (lwip)
--
+- mach64 2D acceleration
+
 
