@@ -1,0 +1,13 @@
+[
+  {"cmd": "uptime"},
+  {"cmd": "mem"},
+  {"cmd": "dmesg", "expect": ["payload: \\d+ files", "ide: CMD646"]},
+  {"cmd": "lsdev", "expect": ["pci"]},
+  {"cmd": "lspci", "expect": ["1095:0646|CMD646|646"]},
+  {"cmd": "lsblk"},
+  {"cmd": "ideinfo", "expect": ["ide: CMD646", "primary"]},
+  {"cmd": "lsirq"},
+  {"cmd": "fbinfo"},
+  "@payload",
+  {"cmd": "payload nosuch.txt", "expect": ["payload: no nosuch.txt"]}
+]
