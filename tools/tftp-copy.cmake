@@ -13,8 +13,16 @@ if(NOT differ)
     message(STATUS "tftp: ${DST}/kernel.net up to date")
     return()
 endif()
-execute_process(COMMAND ${CMAKE_COMMAND} -E copy "${SRC}" "${DST}/kernel.net"
-                RESULT_VARIABLE err)
+set(err 1)
+# samba share with force user: the file is writable but the folder is not, so rewrite it in place
+if(CMAKE_HOST_UNIX AND EXISTS "${DST}/kernel.net")
+    execute_process(COMMAND sh -c "test -w \"$2\" && cat \"$1\" > \"$2\"" sh "${SRC}" "${DST}/kernel.net"
+                    RESULT_VARIABLE err)
+endif()
+if(err)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E copy "${SRC}" "${DST}/kernel.net"
+                    RESULT_VARIABLE err)
+endif()
 if(err)
     message(WARNING "tftp: copy to ${DST} failed")
 else()
